@@ -1,0 +1,75 @@
+import { configuredProviders, generateWithFallback } from './_lib/providers.js';
+import { authenticatedUser, enforceRateLimit, restRequest } from './_lib/supabase.js';
+
+const allowedProviders = new Set(['gemini', 'groq', 'openrouter', 'nvidia', 'huggingface']);
+
+export default async function handler(req, res) {
+  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed.' });
+  try {
+    const auth = await authenticatedUser(req);
+    if (auth.error) return res.status(auth.status).json({ error: auth.error });
+
+    const { message, conversationId, documentId, provider } = req.body || {};
+    if (typeof message !== 'string' || !message.trim() || message.length > 12000) {
+      return res.status(400).json({ error: 'Enter a message under 12,000 characters.' });
+    }
+    if (provider && (!allowedProviders.has(provider) || !configuredProviders().some(item => item.id === provider))) {
+      return res.status(400).json({ error: 'Choose a configured AI provider.' });
+    }
+    await enforceRateLimit(auth);
+
+    let documentText = '';
+    if (documentId) {
+      if (typeof documentId !== 'string' || documentId.length > 80) return res.status(400).json({ error: 'Invalid document selection.' });
+      const docs = await restRequest(auth, `documents?id=eq.${encodeURIComponent(documentId)}&select=filename,extracted_text&limit=1`);
+      if (!docs?.length) return res.status(404).json({ error: 'Document was not found in your account.' });
+      documentText = String(docs[0].extracted_text || '').slice(0, 30000);
+    }
+
+    let conversation;
+    if (conversationId) {
+      if (typeof conversationId !== 'string' || conversationId.length > 80) return res.status(400).json({ error: 'Invalid conversation.' });
+      const found = await restRequest(auth, `conversations?id=eq.${encodeURIComponent(conversationId)}&select=id&limit=1`);
+      if (!found?.length) return res.status(404).json({ error: 'Conversation was not found in your account.' });
+      conversation = found[0];
+    } else {
+      const title = message.trim().replace(/\s+/g, ' ').slice(0, 80);
+      const created = await restRequest(auth, 'conversations?select=id,title,created_at', {
+        method: 'POST',
+        headers: { Prefer: 'return=representation' },
+        body: JSON.stringify({ user_id: auth.user.id, title }),
+      });
+      conversation = created?.[0];
+      if (!conversation) throw new Error('Could not create a saved conversation.');
+    }
+
+    const prior = await restRequest(auth, `chat_messages?conversation_id=eq.${encodeURIComponent(conversation.id)}&select=role,content&order=created_at.asc&limit=30`);
+    const messages = [];
+    if (documentText) {
+      messages.push({
+        role: 'user',
+        content: `Use the uploaded document excerpt below as the primary source. Say when the answer is not supported by it.\n\nDocument: ${documentText}\n\nQuestion: ${message.trim()}`,
+      });
+    } else {
+      messages.push(...(prior || []).map(row => ({ role: row.role, content: row.content })));
+      messages.push({ role: 'user', content: message.trim() });
+    }
+
+    await restRequest(auth, 'chat_messages', {
+      method: 'POST',
+      headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify({ conversation_id: conversation.id, user_id: auth.user.id, role: 'user', content: message.trim() }),
+    });
+    const result = await generateWithFallback(messages, provider);
+    await restRequest(auth, 'chat_messages', {
+      method: 'POST',
+      headers: { Prefer: 'return=minimal' },
+      body: JSON.stringify({ conversation_id: conversation.id, user_id: auth.user.id, role: 'assistant', content: result.text, provider: result.provider, model: result.model }),
+    });
+
+    return res.status(200).json({ conversationId: conversation.id, answer: result.text, provider: result.provider, model: result.model, fallbacks: result.fallbacks });
+  } catch (error) {
+    const status = error.status || (error.providers ? 502 : 500);
+    return res.status(status).json({ error: error.message || 'Request failed.', providers: error.providers || undefined });
+  }
+}

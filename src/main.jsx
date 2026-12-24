@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import './index.css';
 import ConnectedAuth from './Auth';
 import { supabase } from './lib/supabase';
+import { extractDocxText } from './lib/docx';
 
 const nav = [
   ['dashboard', '+ New Chat'],
@@ -11,12 +12,6 @@ const nav = [
   ['templates', '▣ Templates'],
   ['prompts', '☆ Saved Prompts'],
   ['settings', '⚙ Settings']
-];
-
-const jobs = [
-  { name: 'Networks_Document.docx', prompt: 'Filled Experiment 5 on ARQ', status: 'Completed', time: '2 min ago' },
-  { name: 'DBMS_Lab_Record.docx', prompt: 'Filled Normalization Experiment', status: 'Completed', time: '1 hour ago' },
-  { name: 'OS_Document.docx', prompt: 'Filled Scheduling Experiment', status: 'Processing', time: '8 min ago' }
 ];
 
 const scrollTo = id => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -139,7 +134,7 @@ function Landing({ go }) {
             <h1 className="font-hand text-6xl sm:text-7xl font-normal leading-[0.95] text-slate-900">
               Your documents.<br />
               <span className="text-violet-600 font-bold relative inline-block">
-                Perfected by AI.✨
+              Understood by AI.✨
                 <svg className="absolute -bottom-2 left-0 w-full h-3 text-violet-400 opacity-70" viewBox="0 0 100 20" preserveAspectRatio="none">
                   <path d="M 0 10 Q 50 18 100 10" stroke="currentColor" strokeWidth="4" fill="none" strokeLinecap="round" />
                 </svg>
@@ -147,7 +142,7 @@ function Landing({ go }) {
             </h1>
 
             <p className="mt-6 max-w-lg font-hand text-2xl leading-relaxed text-slate-600">
-              Yokai AI understands your existing Word documents and fills them without breaking their original formatting.
+              Upload a Word document, choose an AI provider, and ask questions grounded in its extracted text.
             </p>
 
             {/* Buttons Row */}
@@ -167,7 +162,7 @@ function Landing({ go }) {
             {/* Below Button Arrow Doodle */}
             <div className="mt-6 flex items-center gap-2 font-hand text-lg font-bold text-violet-600 rotate-[-1deg] ml-4">
               <span>⤶</span>
-              <span>Your formatting stays intact. ♡</span>
+              <span>Your document stays in your private workspace. ♡</span>
             </div>
           </div>
 
@@ -191,8 +186,8 @@ function Landing({ go }) {
               <div className="flex items-center gap-3 mb-5">
                 <Mascot small />
                 <div>
-                  <b className="font-hand text-2xl font-bold text-slate-900">Yokai is working... ✨</b>
-                  <small className="block font-hand text-base text-slate-500">Your document is being processed with care.</small>
+                  <b className="font-hand text-2xl font-bold text-slate-900">Your AI workspace ✨</b>
+                  <small className="block font-hand text-base text-slate-500">Ask questions with document context.</small>
                 </div>
               </div>
 
@@ -203,52 +198,45 @@ function Landing({ go }) {
                     DOCX
                   </div>
                   <div>
-                    <strong className="block font-hand text-lg text-slate-900">Experiment 5.docx</strong>
-                    <small className="font-hand text-sm text-slate-500">Network Lab Report</small>
+                    <strong className="block font-hand text-lg text-slate-900">Your DOCX document</strong>
+                    <small className="font-hand text-sm text-slate-500">Private upload · extracted text</small>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-2 rounded-full border border-violet-300 bg-white px-3 py-1 text-xs font-bold text-violet-700 shadow-sm">
-                  <span className="h-2 w-2 rounded-full bg-violet-500 animate-ping" />
-                  <span>Processing...</span>
+                  <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                  <span>Ready for questions</span>
                 </div>
               </div>
 
               {/* Progress Steps Timeline */}
               <div className="grid grid-cols-4 gap-2 text-center my-6 py-2 border-t border-b border-slate-200/80">
                 <div>
-                  <div className="mx-auto h-6 w-6 rounded-full bg-emerald-500 text-white font-bold text-xs grid place-items-center mb-1">
-                    ✓
-                  </div>
-                  <span className="font-hand text-xs font-bold text-slate-700 block leading-tight">Analyzing structure</span>
-                </div>
-
-                <div>
                   <div className="mx-auto h-6 w-6 rounded-full bg-violet-600 text-white font-bold text-xs grid place-items-center mb-1 animate-pulse">
                     🟣
                   </div>
-                  <span className="font-hand text-xs font-bold text-violet-700 block leading-tight">Understanding your content</span>
+                  <span className="font-hand text-xs font-bold text-violet-700 block leading-tight">Choose an AI model</span>
                 </div>
 
                 <div>
                   <div className="mx-auto h-6 w-6 rounded-full border border-slate-300 bg-slate-100 text-slate-400 font-bold text-xs grid place-items-center mb-1">
-                    ⚪
+                    ?
                   </div>
-                  <span className="font-hand text-xs font-semibold text-slate-400 block leading-tight">Filling missing sections</span>
+                  <span className="font-hand text-xs font-semibold text-slate-500 block leading-tight">Ask a question</span>
                 </div>
 
                 <div>
                   <div className="mx-auto h-6 w-6 rounded-full border border-slate-300 bg-slate-100 text-slate-400 font-bold text-xs grid place-items-center mb-1">
-                    ⚪
+                    ✓
                   </div>
-                  <span className="font-hand text-xs font-semibold text-slate-400 block leading-tight">Finalizing format</span>
+                  <span className="font-hand text-xs font-semibold text-slate-500 block leading-tight">Save chat history</span>
                 </div>
               </div>
 
               {/* Success Banner */}
               <div className="rounded-2xl border border-emerald-300 bg-emerald-50/90 p-3 text-center font-hand text-base font-bold text-emerald-800 shadow-sm flex items-center justify-center gap-2">
                 <span className="h-5 w-5 rounded-full bg-emerald-500 text-white grid place-items-center text-xs">✓</span>
-                <span>Your original formatting is 100% safe ♡ ✨</span>
+                <span>AI provider credentials stay on the server ♡ ✨</span>
               </div>
             </div>
           </div>
@@ -258,25 +246,25 @@ function Landing({ go }) {
         {/* Bottom Right Desk Checklist Note Doodle */}
         <div className="absolute bottom-6 right-10 z-20 hidden xl:block rotate-[-3deg]">
           <div className="rounded-2xl border border-slate-200 bg-white/95 p-4 shadow-md font-hand text-base font-bold text-slate-800 space-y-1.5">
-            <div className="flex items-center gap-2 text-emerald-700">✓ Understand</div>
-            <div className="flex items-center gap-2 text-violet-700">✓ Fill</div>
-            <div className="flex items-center gap-2 text-indigo-700">✓ Complete ♡</div>
+            <div className="flex items-center gap-2 text-emerald-700">✓ Upload privately</div>
+            <div className="flex items-center gap-2 text-violet-700">✓ Ask AI</div>
+            <div className="flex items-center gap-2 text-indigo-700">✓ Keep your chat ♡</div>
           </div>
         </div>
 
         {/* How It Works Section */}
         <section id="how" className="landing-section mx-auto max-w-6xl py-16">
-          <p className="eyebrow text-center font-hand text-lg text-violet-600">SMOOTH FROM UPLOAD TO DOWNLOAD</p>
+          <p className="eyebrow text-center font-hand text-lg text-violet-600">YOUR DOCUMENT KNOWLEDGE, READY TO ASK</p>
           <h2 className="mx-auto max-w-2xl text-center font-hand text-5xl font-normal text-slate-900">
-            A calmer way to finish document work
+            A calmer way to understand document work
           </h2>
           <div className="mt-10 grid gap-6 md:grid-cols-3">
-            {['Upload your DOCX', 'Tell Yokai what to fill', 'Download the finished file'].map((x, i) => (
+            {['Upload your DOCX', 'Ask with document context', 'Review your saved answer'].map((x, i) => (
               <Glass className="p-6 rounded-2xl" key={x}>
                 <b className="step-number">{i + 1}</b>
                 <h3 className="mt-5 font-hand text-3xl font-normal text-slate-900">{x}</h3>
                 <p className="font-hand text-lg leading-relaxed text-slate-600 mt-2">
-                  Keep the original layout, headings, tables, and spacing while the content gets completed automatically.
+                  Yokai extracts document text, sends relevant context to your selected provider, and saves successful answers to your account.
                 </p>
               </Glass>
             ))}
@@ -286,25 +274,15 @@ function Landing({ go }) {
         {/* Showcase Section */}
         <section id="showcase" className="landing-section mx-auto grid max-w-6xl items-center gap-8 py-16 lg:grid-cols-[.9fr_1.1fr]">
           <div>
-            <p className="eyebrow font-hand text-lg text-violet-600">FULL-PAGE WORKSPACE</p>
-            <h2 className="font-hand text-5xl font-normal text-slate-900">Every page now has room to breathe</h2>
+            <p className="eyebrow font-hand text-lg text-violet-600">PRIVATE AI WORKSPACE</p>
+            <h2 className="font-hand text-5xl font-normal text-slate-900">Your documents and conversations in one place</h2>
             <p className="mt-4 font-hand text-xl leading-relaxed text-slate-600">
-              Dashboards, previews, templates, and job states use richer spacing, soft lo-fi motion, and scroll-friendly layouts so your workspace feels cozy and productive.
+              Upload DOCX files to private storage, select an available provider model, and return to saved conversations whenever you need them.
             </p>
           </div>
           <Glass className="p-6 rounded-2xl">
             <div className="grid gap-4 sm:grid-cols-2">
-              <div className="rounded-2xl border border-slate-200 bg-white/70 p-5">
-                <b className="font-hand text-4xl font-bold text-slate-900">12</b>
-                <small className="block font-hand text-base text-slate-500">docs processed</small>
-              </div>
-              <div className="rounded-2xl border border-slate-200 bg-white/70 p-5">
-                <b className="font-hand text-4xl font-bold text-slate-900">98%</b>
-                <small className="block font-hand text-base text-slate-500">format preserved</small>
-              </div>
-              <div className="rounded-2xl border border-slate-200 bg-white/70 p-5 sm:col-span-2">
-                <JobList />
-              </div>
+              {['Private document storage', 'Configured model selection', 'Persistent chat history'].map((item, index) => <div className="rounded-2xl border border-slate-200 bg-white/70 p-5" key={item}><b className="font-hand text-4xl font-bold text-slate-900">0{index + 1}</b><small className="block font-hand text-base text-slate-500">{item}</small></div>)}
             </div>
           </Glass>
         </section>
@@ -319,7 +297,7 @@ function Landing({ go }) {
               Ready when your document is.
             </h2>
             <p className="mx-auto mt-3 max-w-xl font-hand text-xl text-slate-600">
-              Start with one upload, then keep your prompts, recent jobs, and templates inside the Yokai workspace. ♡
+              Upload a document and ask a model to explain, summarize, or find details in its text. ♡
             </p>
             <div className="mt-8 flex justify-center">
               <Button onClick={() => go('auth', 'signup')} className="px-8 py-3 text-xl font-bold">
@@ -334,7 +312,9 @@ function Landing({ go }) {
   );
 }
 
-function Sidebar({ page, setPage, onLogout }) {
+function Sidebar({ page, setPage, onLogout, user }) {
+  const displayName = user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'Account';
+  const initials = displayName.split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase();
   return (
     <aside className="sidebar glass rounded-[28px] p-5 flex flex-col justify-between min-h-[calc(100vh-40px)]">
       <div>
@@ -364,24 +344,16 @@ function Sidebar({ page, setPage, onLogout }) {
       </div>
 
       <div className="space-y-4">
-        {/* Usage Box Without Upgrade Plan Button */}
         <div className="rounded-2xl border border-amber-300/80 bg-amber-100/60 p-4 shadow-sm">
-          <p className="m-0 font-hand text-sm font-bold text-amber-900">Usage this month</p>
-          <b className="font-hand text-4xl font-normal text-slate-900">
-            12 <span className="font-sans text-base text-slate-500">/ 50</span>
-          </b>
-          <small className="block font-hand text-sm text-slate-500">documents processed</small>
-          <div className="my-2.5 h-2.5 rounded-full border border-amber-800/40 bg-white overflow-hidden p-0.5">
-            <i className="block h-full w-1/4 rounded-full bg-violet-600" />
-          </div>
+          <p className="m-0 font-hand text-sm font-bold text-amber-900">Private workspace</p>
+          <small className="block font-hand text-sm text-slate-600">Documents and chats use your Supabase account.</small>
         </div>
 
-        {/* User Profile Info */}
         <button onClick={() => setPage('profile')} className="w-full flex items-center gap-3 border-t border-slate-200 pt-4 text-left">
-          <span className="avatar border border-slate-200">AM</span>
+          <span className="avatar border border-slate-200">{initials}</span>
           <span className="truncate">
-            <b className="block font-hand text-base font-bold text-slate-900 truncate">Ashlin Mirsha</b>
-            <small className="font-hand text-xs text-slate-500 truncate block">ashlin@karunya.edu.in</small>
+            <b className="block font-hand text-base font-bold text-slate-900 truncate">{displayName}</b>
+            <small className="font-hand text-xs text-slate-500 truncate block">{user?.email}</small>
           </span>
         </button>
 
@@ -397,450 +369,263 @@ function Rail() {
   return (
     <div className="space-y-4">
       <Glass className="p-5 rounded-2xl">
-        <h3 className="section-heading font-hand text-2xl font-bold">How Yokai AI works ✨</h3>
-        {['Upload Document', 'Provide Instructions', 'AI Understands', 'Generate & Fill', 'Download'].map((x, i) => (
+        <h3 className="section-heading font-hand text-2xl font-bold">Document assistant ✨</h3>
+        {['Upload a DOCX', 'Extract its text', 'Choose a real model', 'Ask a grounded question'].map((x, i) => (
           <div className="workflow-step flex items-center gap-3 my-2.5" key={x}>
             <b className="step-number">{i + 1}</b>
             <span>
               <strong className="font-hand text-lg font-normal text-slate-900">{x}</strong>
-              <small className="block font-hand text-xs text-slate-500">Yokai guides every step.</small>
+              <small className="block font-hand text-xs text-slate-500">Private to your signed-in account.</small>
             </span>
           </div>
         ))}
       </Glass>
 
       <Glass className="p-5 rounded-2xl">
-        <h3 className="section-heading font-hand text-2xl font-bold">Format Guard 🛡️</h3>
-        <div className="space-y-2 mt-2">
-          {['Tables preserved', 'Headings matched', 'Images aligned', 'Spacing checked'].map(x => (
-            <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white/70 px-3 py-2 font-hand text-sm font-bold text-slate-800 shadow-sm" key={x}>
-              <span>{x}</span>
-              <b className="text-emerald-600">Ready</b>
-            </div>
-          ))}
-        </div>
-      </Glass>
-
-      <Glass className="p-5 rounded-2xl">
-        <h3 className="section-heading font-hand text-2xl font-bold flex justify-between items-center">
-          <span>Recent Jobs</span>
-          <button className="font-hand text-sm text-violet-600 font-bold hover:underline">View all</button>
-        </h3>
-        <JobList />
+        <h3 className="section-heading font-hand text-2xl font-bold">Current scope</h3>
+        <p className="font-hand text-base leading-relaxed text-slate-700">Yokai can extract DOCX text and answer questions about it. Editing and exporting a formatting-preserved DOCX is not implemented yet.</p>
       </Glass>
     </div>
   );
 }
 
-function JobList() {
-  return (
-    <>
-      {jobs.map(j => (
-        <div className="job-row flex items-center gap-3 py-2.5 border-b border-slate-200/80 last:border-0" key={j.name}>
-          <b className="grid h-8 w-7 shrink-0 place-items-center rounded-lg bg-blue-600 text-xs font-bold text-white shadow-sm">W</b>
-          <div className="min-w-0 flex-1">
-            <strong className="block truncate font-hand text-base text-slate-900">{j.name}</strong>
-            <small className="block truncate font-hand text-xs text-slate-500">{j.prompt}</small>
-            <span className={`status ${j.status === 'Processing' ? 'purple' : ''}`}>{j.status}</span>
-            <small className="ml-1 font-hand text-xs text-slate-400">{j.time}</small>
-          </div>
-        </div>
-      ))}
-    </>
-  );
-}
+function Dashboard({ user }) {
+  const [documents, setDocuments] = useState([]);
+  const [providers, setProviders] = useState([]);
+  const [provider, setProvider] = useState('');
+  const [selectedDocument, setSelectedDocument] = useState('');
+  const [prompt, setPrompt] = useState('');
+  const [answer, setAnswer] = useState('');
+  const [conversationId, setConversationId] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [probing, setProbing] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [noticeKind, setNoticeKind] = useState('info');
 
-function Dashboard({ setPage }) {
-  const [file, setFile] = useState(null);
-  const [message, setMessage] = useState('');
+  useEffect(() => {
+    let active = true;
+    fetch('/api/models').then(async response => {
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Could not load AI models.');
+      if (active) {
+        setProviders(data.providers || []);
+        setProvider(current => current || data.providers?.[0]?.id || '');
+      }
+    }).catch(error => {
+      if (active) { setNotice(error.message); setNoticeKind('error'); }
+    });
+    return () => { active = false; };
+  }, []);
 
+  const loadDocuments = async () => {
+    if (!supabase || !user) return;
+    const { data, error } = await supabase.from('documents')
+      .select('id,filename,byte_size,created_at').order('created_at', { ascending: false }).limit(50);
+    if (error) { setNotice(`Could not load your documents: ${error.message}`); setNoticeKind('error'); return; }
+    setDocuments(data || []);
+  };
+
+  useEffect(() => { loadDocuments(); }, [user?.id]);
+
+  useEffect(() => {
+    const nextDocument = sessionStorage.getItem('yokai.documentId');
+    if (nextDocument) { setSelectedDocument(nextDocument); sessionStorage.removeItem('yokai.documentId'); }
+    const nextConversation = sessionStorage.getItem('yokai.conversationId');
+    if (!nextConversation || !supabase) return;
+    sessionStorage.removeItem('yokai.conversationId');
+    supabase.auth.getSession().then(async ({ data: { session } }) => {
+      const response = await fetch('/api/conversations', { headers: { Authorization: `Bearer ${session?.access_token || ''}` } });
+      const data = await response.json();
+      const item = data.conversations?.find(conversation => conversation.id === nextConversation);
+      if (!response.ok || !item) return;
+      setConversationId(item.id);
+      const userMessage = [...(item.chat_messages || [])].reverse().find(message => message.role === 'user');
+      const assistantMessage = [...(item.chat_messages || [])].reverse().find(message => message.role === 'assistant');
+      if (userMessage) setPrompt(userMessage.content);
+      if (assistantMessage) setAnswer(assistantMessage.content);
+    }).catch(() => {});
+  }, []);
+
+  const checkProvider = async () => {
+    if (!supabase || !provider) return;
+    setProbing(true); setNotice(`Checking ${providers.find(item => item.id === provider)?.label || provider} with a live request…`); setNoticeKind('info');
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const response = await fetch('/api/models', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
+        body: JSON.stringify({ provider }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Provider check failed.');
+      setNotice(`${providers.find(item => item.id === data.id)?.label || data.id} responded successfully with ${data.model}.`); setNoticeKind('success');
+    } catch (error) {
+      setNotice(error.message || 'Provider check failed.'); setNoticeKind('error');
+    } finally { setProbing(false); }
+  };
+
+  const uploadDocument = async event => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (!supabase || !user) { setNotice('Connect Supabase and sign in before uploading documents.'); setNoticeKind('error'); return; }
+    if (!file.name.toLowerCase().endsWith('.docx') || file.size > 50 * 1024 * 1024) {
+      setNotice('Choose a DOCX file smaller than 50 MB.'); setNoticeKind('error'); return;
+    }
+    setBusy(true); setNotice('Reading and securely uploading your document…'); setNoticeKind('info');
+    try {
+      const extractedText = await extractDocxText(file);
+      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-180);
+      const path = `${user.id}/${crypto.randomUUID()}_${safeName}`;
+      const { error: uploadError } = await supabase.storage.from('documents').upload(path, file, {
+        contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', upsert: false,
+      });
+      if (uploadError) throw new Error(`File storage failed: ${uploadError.message}`);
+      const { data, error } = await supabase.from('documents').insert({
+        user_id: user.id, filename: file.name, storage_path: path, extracted_text: extractedText, byte_size: file.size,
+      }).select('id,filename,byte_size,created_at').single();
+      if (error) {
+        await supabase.storage.from('documents').remove([path]);
+        throw new Error(`Document record failed: ${error.message}`);
+      }
+      setDocuments(current => [data, ...current]); setSelectedDocument(data.id);
+      setNotice(`Uploaded ${data.filename}. Its extracted text is ready for document-grounded questions.`); setNoticeKind('success');
+    } catch (error) {
+      setNotice(error.message || 'Document upload failed.'); setNoticeKind('error');
+    } finally { setBusy(false); }
+  };
+
+  const ask = async (question = prompt, replacePrompt = false) => {
+    if (!question.trim()) { setNotice('Enter an instruction or question first.'); setNoticeKind('error'); return; }
+    if (!provider) { setNotice('No AI provider is configured on the server.'); setNoticeKind('error'); return; }
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) { setNotice('Your session expired. Sign in again.'); setNoticeKind('error'); return; }
+    setBusy(true); setNotice('');
+    try {
+      const response = await fetch('/api/chat', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({ message: question, conversationId: conversationId || undefined, documentId: selectedDocument || undefined, provider }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'AI request failed.');
+      setConversationId(data.conversationId); setAnswer(data.answer);
+      if (replacePrompt) setPrompt(data.answer);
+      setNotice(`Answered with ${providers.find(item => item.id === data.provider)?.label || data.provider} (${data.model}).`); setNoticeKind('success');
+    } catch (error) {
+      setNotice(error.message || 'AI request failed. No answer was generated.'); setNoticeKind('error');
+    } finally { setBusy(false); }
+  };
+
+  const displayName = user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'there';
   return (
     <>
       <header className="dashboard-hero mb-6 glass p-6 rounded-3xl">
-        <div>
-          <p className="eyebrow font-hand text-base text-violet-600 font-bold">COZY WORKSPACE</p>
-          <h1 className="font-hand text-5xl font-normal text-slate-900 max-md:text-4xl">Hello, Ashlin! 👋</h1>
-          <p className="font-hand text-xl text-slate-600">Let’s fill your document with <span className="magic-text">AI magic</span>. ♡</p>
-          <div className="mt-4 flex flex-wrap gap-2">
-            {['Format safe 🛡️', 'DOCX ready 📄', '3 recent jobs ◷'].map(x => (
-              <span className="prompt-chip font-hand text-sm font-bold" key={x}>{x}</span>
-            ))}
-          </div>
-        </div>
-        <div className="hero-actions">
-          <Button onClick={() => setPage('documents')} className="shrink-0">
-            + New Job
-          </Button>
-        </div>
+        <div><p className="eyebrow font-hand text-base text-violet-600 font-bold">COZY WORKSPACE</p>
+          <h1 className="font-hand text-5xl font-normal text-slate-900 max-md:text-4xl">Hello, {displayName}! 👋</h1>
+          <p className="font-hand text-xl text-slate-600">Ask questions grounded in your uploaded documents. ♡</p></div>
+        <span className="prompt-chip font-hand text-sm font-bold">{documents.length} saved document{documents.length === 1 ? '' : 's'}</span>
       </header>
-
-      <div className="dashboard-grid">
-        <section className="space-y-5">
-          <div className="grid gap-4 sm:grid-cols-3">
-            {[['Documents', '12'], ['Success rate', '98%'], ['Avg. time', '2m']].map(([x, n]) => (
-              <Glass className="p-4 text-center rounded-2xl" key={x}>
-                <b className="font-hand text-4xl font-bold text-slate-900">{n}</b>
-                <small className="block font-hand text-sm font-bold text-slate-500">{x}</small>
-              </Glass>
-            ))}
+      <div className="dashboard-grid"><section className="space-y-5">
+        <Glass className="p-8 max-md:p-5 rounded-3xl flex items-center gap-6 max-md:flex-col">
+          <div className="upload-art"><span>DOCX</span><div>↑</div></div><div className="min-w-0 flex-1">
+            <h2 className="font-hand text-4xl font-normal text-slate-900">Add a document ✨</h2>
+            <p className="max-w-2xl font-hand text-lg leading-relaxed text-slate-600 mt-1">Store a private copy and extract its text for grounded AI answers.</p>
+            <div className="mt-4 flex flex-wrap items-center gap-3"><label className="primary inline-block cursor-pointer rounded-xl px-5 py-2.5 font-hand text-base font-bold text-white shadow-md">
+              {busy ? 'Working…' : 'Choose DOCX'}<input type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={uploadDocument} disabled={busy} className="hidden" />
+            </label><small className="font-hand text-sm text-slate-500">Maximum file size: 50 MB</small></div>
           </div>
-
-          <Glass className="p-8 max-md:p-5 rounded-3xl flex items-center gap-6 max-md:flex-col">
-            <div className="upload-art">
-              <span>DOCX</span>
-              <div>↑</div>
-            </div>
-            <div className="min-w-0 flex-1">
-              <h2 className="font-hand text-4xl font-normal text-slate-900">Drop your document here ✨</h2>
-              <p className="max-w-2xl font-hand text-lg leading-relaxed text-slate-600 mt-1">
-                Upload your existing Word document and Yokai will fill it without breaking the original formatting, tables, headings, and page spacing.
-              </p>
-              <div className="mt-4 flex flex-wrap items-center gap-3">
-                <label className="primary inline-block cursor-pointer rounded-xl px-5 py-2.5 font-hand text-base font-bold text-white shadow-md">
-                  Choose File
-                  <input type="file" accept=".docx" onChange={e => setFile(e.target.files?.[0])} className="hidden" />
-                </label>
-                <small className="font-hand text-sm text-slate-500">Maximum file size: 50MB {file && `• ${file.name}`}</small>
-              </div>
+        </Glass>
+        <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_280px]"><div>
+          <label className="section-label font-hand text-xl font-bold" htmlFor="yokai-prompt">What should Yokai AI do?</label>
+          <Glass className="p-4 rounded-2xl"><textarea id="yokai-prompt" value={prompt} onChange={event => setPrompt(event.target.value)} maxLength={12000}
+            className="h-32 w-full resize-none bg-transparent font-hand text-lg text-slate-900 outline-none placeholder:text-slate-400" placeholder="Ask a question or give Yokai an instruction…" />
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 pt-3">
+              <button disabled={busy} onClick={() => ask(`Rewrite this as a clear, specific instruction while preserving its intent. Return only the improved instruction:\n\n${prompt}`, true)} className="font-hand text-base font-bold text-violet-600 hover:underline disabled:opacity-50">✧ Enhance with AI</button>
+              <select aria-label="AI provider" value={provider} onChange={event => setProvider(event.target.value)} className="max-w-full rounded-lg border border-violet-200 bg-white/80 px-2 py-1 font-hand text-sm text-slate-700">
+                {providers.length ? providers.map(item => <option key={item.id} value={item.id}>{item.label} · {item.model}</option>) : <option value="">No configured models</option>}
+              </select>
+              <button type="button" disabled={probing || !provider} onClick={checkProvider} className="rounded-lg border border-violet-300 bg-white px-3 py-1 font-hand text-sm font-bold text-violet-700 disabled:opacity-50">{probing ? 'Checking…' : 'Check model'}</button>
             </div>
           </Glass>
-
-          <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_280px]">
-            <div>
-              <label className="section-label font-hand text-xl font-bold">What should Yokai AI do?</label>
-              <Glass className="p-4 rounded-2xl">
-                <textarea
-                  className="h-32 w-full resize-none bg-transparent font-hand text-lg text-slate-900 outline-none placeholder:text-slate-400"
-                  placeholder="Fill Experiment 5 on Stop-and-Wait ARQ protocol..."
-                />
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 pt-3">
-                  <button className="font-hand text-base font-bold text-violet-600 hover:underline">✧ Enhance with AI</button>
-                  <div className="flex flex-wrap gap-2">
-                    {['Lab record', 'Summary', 'Algorithm'].map(x => (
-                      <span className="prompt-chip font-hand text-xs font-bold" key={x}>{x}</span>
-                    ))}
-                  </div>
-                </div>
-              </Glass>
-            </div>
-
-            <div>
-              <label className="section-label font-hand text-xl font-bold">Add images <small className="text-slate-500">(optional)</small></label>
-              <label className="image-drop border border-emerald-300 bg-emerald-50/70 p-4 rounded-2xl shadow-sm">
-                <span className="text-3xl text-emerald-700">▧</span>
-                <span>
-                  <b className="block font-hand text-base font-bold text-slate-900">Reference images</b>
-                  <small className="font-hand text-xs text-slate-500">Diagrams, charts, screenshots</small>
-                </span>
-                <input type="file" accept="image/*" className="hidden" />
-              </label>
-
-              <Glass className="mt-4 p-4 rounded-2xl">
-                <h3 className="font-hand text-2xl font-bold text-slate-900">Quick prompts</h3>
-                <div className="mt-3 grid gap-2">
-                  {['Complete missing theory', 'Add result section', 'Improve observation table'].map(x => (
-                    <button className="quick-prompt font-hand text-sm font-bold" key={x}>{x}</button>
-                  ))}
-                </div>
-              </Glass>
-            </div>
-          </div>
-
-          <Glass className="p-5 rounded-2xl flex items-center justify-between gap-4 max-md:flex-col max-md:items-start">
-            <div>
-              <b className="font-hand text-3xl font-normal text-slate-900">Ready to generate?</b>
-              <small className="block font-hand text-base text-slate-500">Yokai will preserve formatting before creating your filled DOCX.</small>
-            </div>
-            <Button onClick={() => file ? setPage('processing') : setMessage('Choose a DOCX file first.')}>
-              Generate Document →
-            </Button>
-          </Glass>
-          {message && <Glass className="p-3 font-hand text-base font-bold text-violet-700 text-center rounded-xl">{message}</Glass>}
-        </section>
-
-        <Rail />
-      </div>
+          {documents.length > 0 && <label className="mt-3 flex items-center gap-2 font-hand text-base text-slate-700">Use document:
+            <select value={selectedDocument} onChange={event => setSelectedDocument(event.target.value)} className="min-w-0 rounded-lg border border-violet-200 bg-white/80 px-2 py-1">
+              <option value="">No document context</option>{documents.map(doc => <option key={doc.id} value={doc.id}>{doc.filename}</option>)}
+            </select></label>}
+        </div><div><label className="section-label font-hand text-xl font-bold">Quick prompts</label><Glass className="p-4 rounded-2xl"><div className="grid gap-2">
+          {['Summarize the selected document', 'Explain its key concepts', 'List missing or unclear sections'].map(text => <button className="quick-prompt font-hand text-sm font-bold" key={text} onClick={() => setPrompt(text)}>{text}</button>)}
+        </div></Glass></div></div>
+        <Glass className="p-5 rounded-2xl flex items-center justify-between gap-4 max-md:flex-col max-md:items-start"><div>
+          <b className="font-hand text-3xl font-normal text-slate-900">Ask your selected model</b><small className="block font-hand text-base text-slate-500">Answers are saved with your account. Provider failures return errors, never sample text.</small></div>
+          <Button disabled={busy} onClick={() => ask()}>{busy ? 'Working…' : 'Ask Yokai →'}</Button>
+        </Glass>
+        {notice && <Glass role={noticeKind === 'error' ? 'alert' : 'status'} className={`p-3 font-hand text-base font-bold text-center rounded-xl ${noticeKind === 'error' ? 'text-rose-700' : 'text-violet-700'}`}>{notice}</Glass>}
+        {answer && <Glass className="p-5 rounded-2xl"><h2 className="font-hand text-2xl font-bold text-slate-900">Yokai’s answer</h2><p className="mt-2 whitespace-pre-wrap font-hand text-lg leading-relaxed text-slate-800">{answer}</p></Glass>}
+      </section><Rail /></div>
     </>
   );
 }
 
-function Special({ page, setPage }) {
-  if (page === 'processing') {
-    return (
-      <div className="mx-auto max-w-2xl py-10">
-        <Glass className="p-10 text-center rounded-3xl">
-          <div className="flex justify-center">
-            <Mascot />
-          </div>
-          <h1 className="mt-5 font-hand text-5xl font-normal text-slate-900">Yokai is working... ✨</h1>
-          <p className="font-hand text-xl text-slate-600 mt-1">Reading your document and understanding its structure.</p>
-          <div className="my-8 h-4 rounded-full border border-violet-300 bg-violet-100 p-0.5 overflow-hidden">
-            <div className="h-full w-[62%] animate-pulse rounded-full bg-violet-600" />
-          </div>
-          <div className="space-y-3 text-left font-hand text-lg font-bold text-violet-900 max-w-xs mx-auto">
-            <div>✓ Reading document</div>
-            <div>✓ Understanding structure</div>
-            <div>◌ Generating content</div>
-            <div className="text-slate-400">○ Updating document</div>
-            <div className="text-slate-400">○ Finalizing</div>
-          </div>
-          <Button onClick={() => setPage('completed')} className="mt-8">
-            Show completed state →
-          </Button>
-        </Glass>
-      </div>
-    );
-  }
-
-  if (page === 'completed') {
-    return (
-      <div className="mx-auto max-w-2xl py-10 text-center">
-        <Glass className="p-10 rounded-3xl">
-          <div className="text-4xl mb-2">✦ ✧ ✦</div>
-          <div className="flex justify-center">
-            <Mascot />
-          </div>
-          <h1 className="mt-4 font-hand text-5xl font-normal text-slate-900">Done! 🎉</h1>
-          <p className="font-hand text-xl text-slate-600 mt-1">Your document has been updated while keeping its original structure.</p>
-
-          <div className="mx-auto mt-7 flex max-w-md items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm">
-            <b className="grid h-10 w-9 place-items-center rounded-lg bg-blue-600 text-white font-bold">W</b>
-            <span>
-              <strong className="block font-hand text-lg text-slate-900">CN_Document_Record_Filled.docx</strong>
-              <small className="font-hand text-sm text-slate-500">2.4 MB • DOCX</small>
-            </span>
-          </div>
-
-          <div className="mt-7 flex justify-center gap-4">
-            <Button secondary onClick={() => setPage('preview')}>Preview</Button>
-            <Button>Download ↓</Button>
-          </div>
-        </Glass>
-      </div>
-    );
-  }
-
-  return (
-    <Glass className="max-w-3xl mx-auto p-8 rounded-3xl">
-      <h1 className="font-hand text-5xl font-normal text-slate-900">Document Preview</h1>
-      <span className="inline-block mt-2 rounded-full border border-emerald-300 bg-emerald-100 px-4 py-1.5 font-hand text-base font-bold text-emerald-800">
-        Formatting preserved ✓
-      </span>
-      <article className="document-page mt-6 rounded-2xl border border-slate-200">
-        <h2>Computer Networks Document</h2>
-        <h3>Experiment 5: Stop-and-Wait ARQ</h3>
-        <p><b>Aim</b><br />To study the Stop-and-Wait Automatic Repeat Request protocol.</p>
-        <p className="highlight"><b>Algorithm</b><br />The sender transmits one frame and waits for an acknowledgement.</p>
-        <div className="diagram">Diagram section<br /><span>Reference image added here</span></div>
-        <p><b>Result</b><br />The protocol was studied successfully.</p>
-      </article>
-    </Glass>
-  );
+function Special({ setPage }) {
+  return <Glass className="mx-auto max-w-3xl p-8 text-center rounded-3xl"><h1 className="font-hand text-4xl font-bold text-slate-900">DOCX editing is not available yet</h1><p className="mt-3 font-hand text-xl text-slate-600">This version stores documents and answers questions about their text. It does not generate or download edited Word files.</p><Button className="mt-5" onClick={() => setPage('dashboard')}>Back to the assistant</Button></Glass>;
 }
 
-function Collection({ page }) {
-  const title = {
-    documents: 'My Documents',
-    jobs: 'Recent Jobs',
-    templates: 'Templates',
-    prompts: 'Saved Prompts',
-    settings: 'Settings',
-    profile: 'User Profile'
-  }[page];
+function Collection({ page, user, setPage }) {
+  const title = { documents: 'My Documents', jobs: 'Recent Conversations', templates: 'Templates', prompts: 'Saved Prompts', settings: 'Settings', profile: 'User Profile' }[page] || 'Workspace';
+  const [documents, setDocuments] = useState([]);
+  const [conversations, setConversations] = useState([]);
+  const [error, setError] = useState('');
 
-  const docs = [
-    ['Networks_Document.docx', 'Experiment 5 on ARQ', 'Completed', '2 min ago'],
-    ['DBMS_Lab_Record.docx', 'Normalization experiment', 'Completed', '1 hour ago'],
-    ['OS_Document.docx', 'Scheduling experiment', 'Processing', '8 min ago'],
-    ['Python_Record.docx', 'File handling lab', 'Draft', 'Yesterday'],
-    ['Java_Document.docx', 'Inheritance write-up', 'Ready', 'Aug 29'],
-    ['CN_Document_Final.docx', 'Stop-and-Wait ARQ', 'Downloaded', 'Aug 26']
-  ];
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      if (!supabase || !user) return;
+      if (page === 'documents') {
+        const { data, error: queryError } = await supabase.from('documents').select('id,filename,byte_size,created_at').order('created_at', { ascending: false });
+        if (active) { setDocuments(data || []); setError(queryError?.message || ''); }
+      }
+      if (page === 'jobs') {
+        const { data: { session } } = await supabase.auth.getSession();
+        const response = await fetch('/api/conversations', { headers: { Authorization: `Bearer ${session?.access_token || ''}` } });
+        const data = await response.json();
+        if (active) { setConversations(data.conversations || []); setError(response.ok ? '' : data.error || 'Could not load conversations.'); }
+      }
+    };
+    load().catch(loadError => { if (active) setError(loadError.message || 'Could not load workspace data.'); });
+    return () => { active = false; };
+  }, [page, user?.id]);
 
-  const templates = ['Computer Networks', 'DBMS', 'Operating Systems', 'Python', 'Java', 'C Programming', 'General Document', 'Mini Project', 'Observation Table'];
-  const prompts = ['Fill Document Experiment', 'Create aim and algorithm', 'Write result section', 'Improve observation table', 'Generate viva questions', 'Summarize theory'];
-
-  if (page === 'profile') {
-    return (
-      <Page title={title} action="Edit Profile">
-        <div className="workspace-grid">
-          <section className="space-y-5">
-            <Glass className="p-7 rounded-2xl flex items-center gap-6">
-              <span className="avatar large border border-slate-200">AM</span>
-              <div>
-                <h2 className="font-hand text-4xl font-normal text-slate-900">Ashlin Mirsha</h2>
-                <p className="font-hand text-lg text-slate-500">ashlin@karunya.edu.in</p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {['Student', 'Document Creator', 'Karunya'].map(x => (
-                    <span className="prompt-chip font-hand text-xs font-bold" key={x}>{x}</span>
-                  ))}
-                </div>
-              </div>
-            </Glass>
-            <div className="grid gap-4 sm:grid-cols-3">
-              {[['Documents processed', '12'], ['Successful jobs', '10'], ['Saved prompts', '6']].map(([x, n]) => (
-                <Glass className="p-4 text-center rounded-2xl" key={x}>
-                  <b className="font-hand text-4xl font-bold text-slate-900">{n}</b>
-                  <small className="block font-hand text-sm font-bold text-slate-500">{x}</small>
-                </Glass>
-              ))}
-            </div>
-            <Glass className="p-5 rounded-2xl">
-              <h3 className="section-heading font-hand text-2xl font-bold">Account Activity</h3>
-              <JobList />
-            </Glass>
-          </section>
-          <AsidePanel title="Profile Setup" items={['Email verified', 'Storage connected', 'Templates synced', 'Prompt library ready']} />
-        </div>
-      </Page>
-    );
-  }
-
-  if (page === 'settings') {
-    return (
-      <Page title={title} action="Save Changes">
-        <div className="workspace-grid">
-          <section className="settings-grid gap-5">
-            {['Document formatting', 'AI behavior', 'Export defaults', 'Notifications', 'Privacy', 'Workspace theme'].map((x, i) => (
-              <Glass className="p-5 rounded-2xl" key={x}>
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <h3 className="font-hand text-2xl font-bold text-slate-900">{x}</h3>
-                    <p className="font-hand text-base text-slate-500 leading-relaxed mt-1">
-                      {['Preserve spacing, tables, headings, and margins.', 'Control tone, length, and generated detail.', 'Choose DOCX naming and download behavior.', 'Receive updates for completed jobs.', 'Manage account data and document history.', 'Tune contrast, motion, and visual density.'][i]}
-                    </p>
-                  </div>
-                  <span className="toggle"><i /></span>
-                </div>
-              </Glass>
-            ))}
-          </section>
-          <AsidePanel title="Workspace Health" items={['12 of 50 documents used', '98% format success', '3 active templates', 'All systems ready']} />
-        </div>
-      </Page>
-    );
-  }
-
-  if (page === 'templates') {
-    return (
-      <Page title={title} action="New Template">
-        <Toolbar placeholder="Search templates..." />
-        <div className="workspace-grid">
-          <section className="card-grid gap-5">
-            {templates.map((x, i) => (
-              <Glass className="p-5 rounded-2xl flex flex-col justify-between" key={x}>
-                <div>
-                  <div className="template-icon font-hand text-3xl font-bold">✎</div>
-                  <h3 className="font-hand text-2xl font-bold text-slate-900 mt-2">{x}</h3>
-                  <p className="font-hand text-base text-slate-500 leading-relaxed mt-1">
-                    A polished structure with headings, tables, result space, and formatting rules.
-                  </p>
-                </div>
-                <div className="mt-5 flex items-center justify-between border-t border-slate-200/80 pt-3">
-                  <span className="status font-hand text-xs font-bold">Ready</span>
-                  <button className="font-hand text-sm font-bold text-violet-600 hover:underline">Use Template →</button>
-                </div>
-              </Glass>
-            ))}
-          </section>
-          <AsidePanel title="Recommended" items={['Computer Networks template', 'Observation table layout', 'Mini project format', 'General Document']} />
-        </div>
-      </Page>
-    );
-  }
-
-  if (page === 'prompts') {
-    return (
-      <Page title={title} action="New Prompt">
-        <Toolbar placeholder="Search saved prompts..." />
-        <div className="workspace-grid">
-          <section className="card-grid gap-5">
-            {prompts.map((x, i) => (
-              <Glass className="p-5 rounded-2xl flex flex-col justify-between" key={x}>
-                <div>
-                  <span className="prompt-chip font-hand text-xs font-bold">Prompt {i + 1}</span>
-                  <h3 className="mt-3 font-hand text-2xl font-bold text-slate-900">{x}</h3>
-                  <p className="font-hand text-base text-slate-500 leading-relaxed mt-1">
-                    Reusable instruction block for completing documents while keeping original structure intact.
-                  </p>
-                </div>
-                <div className="mt-5 flex gap-3">
-                  <Button secondary className="px-4 py-1.5 text-sm font-bold">Use</Button>
-                  <button className="quick-prompt font-hand text-sm font-bold">Edit</button>
-                </div>
-              </Glass>
-            ))}
-          </section>
-          <AsidePanel title="Prompt Tips" items={['Mention exact experiment number', 'Ask to preserve tables', 'Include output length', 'Attach references when needed']} />
-        </div>
-      </Page>
-    );
-  }
-
-  if (page === 'jobs') {
-    return (
-      <Page title={title} action="Run New Job">
-        <Toolbar placeholder="Search jobs..." />
-        <div className="workspace-grid">
-          <section>
-            <Glass className="p-5 rounded-2xl">
-              <div className="job-table">
-                {docs.slice(0, 5).map(([name, prompt, status, time]) => (
-                  <div className="job-table-row" key={name}>
-                    <b className="grid h-9 w-8 place-items-center rounded-lg bg-blue-600 text-sm font-bold text-white shadow-sm">W</b>
-                    <div className="min-w-0">
-                      <strong className="block truncate font-hand text-base text-slate-900">{name}</strong>
-                      <small className="font-hand text-xs text-slate-500">{prompt}</small>
-                    </div>
-                    <span className={`status ${status === 'Processing' ? 'purple' : ''}`}>{status}</span>
-                    <small className="font-hand text-xs text-slate-400">{time}</small>
-                    <button className="font-hand text-sm font-bold text-violet-600 hover:underline">Open</button>
-                  </div>
-                ))}
-              </div>
-            </Glass>
-          </section>
-          <AsidePanel title="Job Queue" items={['1 document processing', '2 downloads ready', 'No failed jobs', 'Format guard enabled']} />
-        </div>
-      </Page>
-    );
-  }
-
-  return (
-    <Page title={title} action="Upload Document">
-      <Toolbar placeholder="Search documents..." />
-      <div className="workspace-grid">
-        <section>
-          <div className="grid gap-4 sm:grid-cols-3">
-            {[['All files', '24'], ['Ready', '18'], ['Processing', '1']].map(([x, n]) => (
-              <Glass className="p-4 text-center rounded-2xl" key={x}>
-                <b className="font-hand text-4xl font-bold text-slate-900">{n}</b>
-                <small className="block font-hand text-sm font-bold text-slate-500">{x}</small>
-              </Glass>
-            ))}
-          </div>
-
-          <div className="document-grid mt-5 gap-5">
-            {docs.map(([name, prompt, status, time]) => (
-              <Glass className="p-5 rounded-2xl" key={name}>
-                <div className="mb-4 flex items-start justify-between gap-3">
-                  <b className="grid h-10 w-9 place-items-center rounded-lg bg-blue-600 text-white font-bold shadow-sm">W</b>
-                  <span className={`status ${status === 'Processing' ? 'purple' : ''}`}>{status}</span>
-                </div>
-                <h3 className="truncate font-hand text-lg font-bold text-slate-900">{name}</h3>
-                <p className="mt-1 font-hand text-sm text-slate-500 truncate">{prompt}</p>
-                <div className="mt-4 flex items-center justify-between border-t border-slate-200/80 pt-3">
-                  <small className="font-hand text-xs text-slate-400">{time}</small>
-                  <button className="font-hand text-sm font-bold text-violet-600 hover:underline">Preview</button>
-                </div>
-              </Glass>
-            ))}
-          </div>
-        </section>
-        <AsidePanel title="Storage" items={['24 total files', '142 MB used', '6 saved prompts', 'Cloud sync ready']} />
-      </div>
+  if (page === 'documents') return (
+    <Page title={title}>
+      <div className="workspace-grid"><section>
+        {error && <Glass role="alert" className="mb-4 p-4 font-hand text-rose-700">{error}</Glass>}
+        {!error && documents.length === 0 && <Glass className="p-8 text-center rounded-2xl"><h2 className="font-hand text-3xl text-slate-900">No documents yet</h2><p className="mt-2 font-hand text-lg text-slate-600">Upload a DOCX from your dashboard to keep it in your private workspace.</p><Button className="mt-4" onClick={() => setPage('dashboard')}>Upload a document</Button></Glass>}
+        <div className="document-grid gap-5">{documents.map(doc => <Glass className="p-5 rounded-2xl" key={doc.id}>
+          <b className="grid h-10 w-9 place-items-center rounded-lg bg-blue-600 text-white font-bold shadow-sm">W</b>
+          <h3 className="mt-4 truncate font-hand text-lg font-bold text-slate-900">{doc.filename}</h3>
+          <p className="mt-1 font-hand text-sm text-slate-500">{(doc.byte_size / 1024 / 1024).toFixed(2)} MB · {new Date(doc.created_at).toLocaleDateString()}</p>
+          <button onClick={() => { sessionStorage.setItem('yokai.documentId', doc.id); setPage('dashboard'); }} className="mt-4 font-hand text-sm font-bold text-violet-600 hover:underline">Ask Yokai about this →</button>
+        </Glass>)}</div>
+      </section><AsidePanel title="Private storage" items={[`${documents.length} saved document${documents.length === 1 ? '' : 's'}`, 'Row-level access enabled']} /></div>
     </Page>
   );
+
+  if (page === 'jobs') return (
+    <Page title={title}>
+      {error && <Glass role="alert" className="mb-4 p-4 font-hand text-rose-700">{error}</Glass>}
+      {!error && conversations.length === 0 && <Glass className="p-8 text-center rounded-2xl"><h2 className="font-hand text-3xl text-slate-900">No saved conversations yet</h2><p className="mt-2 font-hand text-lg text-slate-600">Your AI chats will appear here after your first question.</p><Button className="mt-4" onClick={() => setPage('dashboard')}>Start a chat</Button></Glass>}
+      <div className="grid gap-4">{conversations.map(item => <Glass className="p-5 rounded-2xl" key={item.id}><h2 className="font-hand text-2xl font-bold text-slate-900">{item.title}</h2><p className="font-hand text-sm text-slate-500">{item.chat_messages?.length || 0} saved messages · {new Date(item.created_at).toLocaleString()}</p><p className="mt-3 line-clamp-2 whitespace-pre-wrap font-hand text-base text-slate-700">{item.chat_messages?.at(-1)?.content || ''}</p><button onClick={() => { sessionStorage.setItem('yokai.conversationId', item.id); setPage('dashboard'); }} className="mt-3 font-hand text-sm font-bold text-violet-600 hover:underline">Open conversation →</button></Glass>)}</div>
+    </Page>
+  );
+
+  if (page === 'profile') {
+    const name = user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'Account';
+    const initials = name.split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase();
+    return <Page title={title}><Glass className="p-7 rounded-2xl flex items-center gap-6"><span className="avatar large border border-slate-200">{initials}</span><div><h2 className="font-hand text-4xl font-normal text-slate-900">{name}</h2><p className="font-hand text-lg text-slate-500">{user?.email}</p><p className="mt-2 font-hand text-base text-slate-600">Signed in with Supabase Auth.</p></div></Glass></Page>;
+  }
+
+  if (page === 'settings') return <Page title={title}><Glass className="p-6 rounded-2xl"><h2 className="font-hand text-2xl font-bold text-slate-900">AI provider</h2><p className="mt-2 font-hand text-lg text-slate-600">Choose a configured model from the dashboard. Provider credentials stay on the server and are never sent to this page.</p><h2 className="mt-6 font-hand text-2xl font-bold text-slate-900">Account</h2><p className="mt-2 font-hand text-lg text-slate-600">Documents and conversations are isolated by Supabase row-level security. To delete account data, use the Supabase account controls.</p></Glass></Page>;
+
+  const featureName = page === 'templates' ? 'templates' : 'saved prompts';
+  return <Page title={title}><Glass className="p-8 text-center rounded-2xl"><h2 className="font-hand text-3xl text-slate-900">No {featureName} configured</h2><p className="mt-2 font-hand text-lg text-slate-600">This workspace does not yet store {featureName}. Use the dashboard quick prompts or ask a model directly.</p><Button className="mt-4" onClick={() => setPage('dashboard')}>Open dashboard</Button></Glass></Page>;
 }
 
 function Toolbar({ placeholder }) {
@@ -855,7 +640,7 @@ function Toolbar({ placeholder }) {
 
 function AsidePanel({ title, items }) {
   return (
-    <aside className="space-y-4">
+    <aside>
       <Glass className="p-5 rounded-2xl">
         <h3 className="section-heading font-hand text-2xl font-bold">{title}</h3>
         <div className="space-y-2 mt-2">
@@ -864,15 +649,6 @@ function AsidePanel({ title, items }) {
               <span>{x}</span>
               <b className="text-violet-600">✓</b>
             </div>
-          ))}
-        </div>
-      </Glass>
-
-      <Glass className="p-5 rounded-2xl">
-        <h3 className="font-hand text-2xl font-bold text-slate-900">Quick Actions</h3>
-        <div className="mt-3 grid gap-2">
-          {['Upload DOCX', 'Use template', 'Open latest', 'Export all'].map(x => (
-            <button className="quick-prompt font-hand text-sm font-bold" key={x}>{x}</button>
           ))}
         </div>
       </Glass>
@@ -887,7 +663,7 @@ function Page({ title, action, children }) {
         <div>
           <p className="eyebrow font-hand text-base text-violet-600 font-bold">YOUR NOTEBOOK</p>
           <h1 className="font-hand text-5xl font-normal text-slate-900">{title}</h1>
-          <p className="font-hand text-xl text-slate-600">Manage, reuse, and finish document work from one focused workspace.</p>
+          <p className="font-hand text-xl text-slate-600">Manage your saved workspace data.</p>
         </div>
         {action && <Button className="shrink-0">{action}</Button>}
       </header>
@@ -927,14 +703,20 @@ function App() {
 
   useEffect(() => {
     let mounted = true;
-    supabase?.auth.getSession().then(({ data: { session: currentSession } }) => {
+    if (!supabase) {
+      setAuthLoading(false);
+      return () => { mounted = false; };
+    }
+    supabase.auth.getSession().then(({ data: { session: currentSession } }) => {
       if (mounted) {
         setSession(currentSession);
         setAuthLoading(false);
       }
+    }).catch(() => {
+      if (mounted) setAuthLoading(false);
     });
 
-    const subscription = supabase?.auth.onAuthStateChange((_event, currentSession) => {
+    const subscription = supabase.auth.onAuthStateChange((_event, currentSession) => {
       if (mounted) {
         setSession(currentSession);
         setAuthLoading(false);
@@ -989,17 +771,17 @@ function App() {
 
   return (
     <div className="app-shell grid min-h-screen w-full grid-cols-[270px_minmax(0,1fr)] gap-6 p-4 max-lg:grid-cols-[230px_minmax(0,1fr)] max-md:block max-md:p-3">
-      <Sidebar page={page} setPage={pageGo} onLogout={logout} />
+      <Sidebar page={page} setPage={pageGo} onLogout={logout} user={session?.user} />
       <main className="min-w-0 px-2 pb-8 pt-1">
         <button onClick={() => history.back()} className="mb-4 rounded-xl border border-slate-300 bg-white/60 px-3 py-1 font-hand text-base font-bold text-violet-700">
           ← Back
         </button>
         {page === 'dashboard' ? (
-          <Dashboard setPage={pageGo} />
+        <Dashboard setPage={pageGo} user={session?.user} />
         ) : ['processing', 'completed', 'preview'].includes(page) ? (
           <Special page={page} setPage={pageGo} />
         ) : (
-          <Collection page={page} />
+          <Collection page={page} user={session?.user} setPage={pageGo} />
         )}
       </main>
     </div>
