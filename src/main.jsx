@@ -505,13 +505,49 @@ function Dashboard({ user }) {
     try {
       const response = await fetch('/api/chat', {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
-        body: JSON.stringify({ message: question, conversationId: conversationId || undefined, documentId: selectedDocument || undefined, provider }),
+        body: JSON.stringify({ message: question, conversationId: conversationId || undefined, documentId: selectedDocument || undefined, provider, stream: true }),
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'AI request failed.');
-      setConversationId(data.conversationId); setAnswer(data.answer);
-      if (replacePrompt) setPrompt(data.answer);
-      setNotice(`Answered with ${providers.find(item => item.id === data.provider)?.label || data.provider} (${data.model}).`); setNoticeKind('success');
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || 'AI request failed.');
+      }
+      if (!response.body) throw new Error('The server did not return a response stream.');
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let completion = null;
+      let streamError = null;
+      let streamedAnswer = '';
+      const handleEvent = block => {
+        let event = 'message';
+        const dataLines = [];
+        for (const line of block.split('\n')) {
+          if (line.startsWith('event:')) event = line.slice(6).trim();
+          else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim());
+        }
+        if (!dataLines.length) return;
+        const data = JSON.parse(dataLines.join('\n'));
+        if (event === 'conversation') setConversationId(data.conversationId);
+        if (event === 'delta') { streamedAnswer += data.text; setAnswer(current => current + data.text); }
+        if (event === 'done') completion = data;
+        if (event === 'error') streamError = new Error(data.error || 'AI request failed.');
+      };
+      while (true) {
+        const { done, value } = await reader.read();
+        buffer += decoder.decode(value || new Uint8Array(), { stream: !done }).replace(/\r\n/g, '\n');
+        let boundary;
+        while ((boundary = buffer.indexOf('\n\n')) >= 0) {
+          const block = buffer.slice(0, boundary);
+          buffer = buffer.slice(boundary + 2);
+          handleEvent(block);
+        }
+        if (done) break;
+      }
+      if (buffer.trim()) handleEvent(buffer);
+      if (streamError) throw streamError;
+      if (!completion) throw new Error('The AI response stream ended before completion.');
+      if (replacePrompt) setPrompt(streamedAnswer);
+      setNotice(`Answered with ${providers.find(item => item.id === completion.provider)?.label || completion.provider} (${completion.model}).`); setNoticeKind('success');
     } catch (error) {
       setNotice(error.message || 'AI request failed. No answer was generated.'); setNoticeKind('error');
     } finally { setBusy(false); }

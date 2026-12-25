@@ -114,6 +114,130 @@ async function requestProvider(id, messages, { signal, temperature = 0.4 } = {})
   return { text, provider: id, model };
 }
 
+async function* requestProviderStream(id, messages, { signal, temperature = 0.4 } = {}) {
+  const provider = PROVIDERS[id];
+  const model = process.env[provider.model];
+  const key = process.env[provider.key];
+  if (!model || !key) throw new Error(`${provider.label} is missing a server-side model or credential.`);
+
+  let url = typeof provider.url === 'function' ? provider.url(model) : provider.url;
+  let body;
+  const headers = { 'Content-Type': 'application/json' };
+  if (provider.kind === 'gemini') {
+    url = url.replace(':generateContent', ':streamGenerateContent') + `?alt=sse&key=${encodeURIComponent(key)}`;
+    body = {
+      contents: messages.map(message => ({
+        role: message.role === 'assistant' ? 'model' : 'user', parts: [{ text: message.content }],
+      })),
+      generationConfig: { temperature, maxOutputTokens: 2048 },
+    };
+  } else {
+    headers.Authorization = `Bearer ${key}`;
+    if (id === 'openrouter') headers['HTTP-Referer'] = process.env.APP_ORIGIN || 'http://localhost:5173';
+    body = { model, messages, temperature, max_tokens: 2048, stream: true };
+  }
+
+  const response = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal });
+  if (!response.ok) {
+    let data;
+    try { data = await response.json(); } catch { data = await response.text().catch(() => ''); }
+    const error = new Error(`${provider.label} returned HTTP ${response.status}: ${safeError(errorText(data))}`);
+    error.status = response.status;
+    error.retryAfter = response.headers.get('retry-after');
+    throw error;
+  }
+  if (!response.body) throw new Error(`${provider.label} did not return a streaming response.`);
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let eventData = [];
+  const consumeLine = line => {
+    if (line === '') {
+      const event = eventData.join('\n');
+      eventData = [];
+      return event || null;
+    }
+    if (line.startsWith('data:')) eventData.push(line.slice(5).trimStart());
+    return null;
+  };
+  const extractDelta = payload => {
+    if (payload === '[DONE]') return null;
+    let data;
+    try { data = JSON.parse(payload); }
+    catch { throw new Error(`${provider.label} returned malformed stream data.`); }
+    if (data.error) throw new Error(`${provider.label} stream error: ${safeError(errorText(data))}`);
+    if (provider.kind === 'gemini') return data.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('') || '';
+    const content = data.choices?.[0]?.delta?.content;
+    if (typeof content === 'string') return content;
+    if (Array.isArray(content)) return content.map(part => part.text || '').join('');
+    return '';
+  };
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
+      let newline;
+      while ((newline = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, newline).replace(/\r$/, '');
+        buffer = buffer.slice(newline + 1);
+        const payload = consumeLine(line);
+        if (payload) {
+          const delta = extractDelta(payload);
+          if (delta) yield delta;
+          if (payload === '[DONE]') return;
+        }
+      }
+      if (done) break;
+    }
+    if (buffer) {
+      const payload = consumeLine(buffer.replace(/\r$/, ''));
+      if (payload) {
+        const delta = extractDelta(payload);
+        if (delta) yield delta;
+      }
+    }
+    const pending = eventData.join('\n');
+    if (pending) {
+      const delta = extractDelta(pending);
+      if (delta) yield delta;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+export async function streamWithFallback(messages, selected, onDelta) {
+  const errors = [];
+  for (const id of providerOrder(selected)) {
+    const provider = PROVIDERS[id];
+    const model = process.env[provider.model];
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 25000);
+    let text = '';
+    try {
+      for await (const delta of requestProviderStream(id, messages, { signal: controller.signal })) {
+        text += delta;
+        await onDelta(delta, { provider: id, model });
+      }
+      if (!text.trim()) throw new Error(`${provider.label} returned no text for model ${model}.`);
+      return { text, provider: id, model, fallbacks: errors };
+    } catch (error) {
+      if (text) throw error;
+      const reason = error.name === 'AbortError'
+        ? `${provider.label} timed out after 25 seconds.`
+        : safeError(error.message || 'Provider request failed.');
+      errors.push({ provider: id, message: reason, status: error.status || null, retryAfter: error.retryAfter || null });
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+  const error = new Error('All configured AI providers failed.');
+  error.providers = errors;
+  throw error;
+}
+
 export async function generateWithFallback(messages, selected) {
   const errors = [];
   const ids = providerOrder(selected);

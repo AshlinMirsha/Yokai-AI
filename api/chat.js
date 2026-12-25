@@ -1,4 +1,4 @@
-import { configuredProviders, generateWithFallback } from './_lib/providers.js';
+import { configuredProviders, generateWithFallback, streamWithFallback } from './_lib/providers.js';
 import { authenticatedUser, enforceRateLimit, restRequest } from './_lib/supabase.js';
 
 const allowedProviders = new Set(['gemini', 'groq', 'openrouter', 'nvidia', 'huggingface']);
@@ -9,7 +9,7 @@ export default async function handler(req, res) {
     const auth = await authenticatedUser(req);
     if (auth.error) return res.status(auth.status).json({ error: auth.error });
 
-    const { message, conversationId, documentId, provider } = req.body || {};
+    const { message, conversationId, documentId, provider, stream } = req.body || {};
     if (typeof message !== 'string' || !message.trim() || message.length > 12000) {
       return res.status(400).json({ error: 'Enter a message under 12,000 characters.' });
     }
@@ -64,7 +64,24 @@ export default async function handler(req, res) {
       headers: { Prefer: 'return=minimal' },
       body: JSON.stringify({ conversation_id: conversation.id, user_id: auth.user.id, role: 'user', content: message.trim() }),
     });
-    const result = await generateWithFallback(messages, provider);
+    let result;
+    if (stream === true) {
+      res.status(200);
+      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('Connection', 'keep-alive');
+      const send = (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+      send('conversation', { conversationId: conversation.id });
+      result = await streamWithFallback(messages, provider, delta => send('delta', { text: delta }));
+      await restRequest(auth, 'chat_messages', {
+        method: 'POST',
+        headers: { Prefer: 'return=minimal' },
+        body: JSON.stringify({ conversation_id: conversation.id, user_id: auth.user.id, role: 'assistant', content: result.text, provider: result.provider, model: result.model }),
+      });
+      send('done', { provider: result.provider, model: result.model, fallbacks: result.fallbacks });
+      return res.end();
+    }
+    result = await generateWithFallback(messages, provider);
     await restRequest(auth, 'chat_messages', {
       method: 'POST',
       headers: { Prefer: 'return=minimal' },
@@ -73,6 +90,10 @@ export default async function handler(req, res) {
 
     return res.status(200).json({ conversationId: conversation.id, answer: result.text, provider: result.provider, model: result.model, fallbacks: result.fallbacks });
   } catch (error) {
+    if (res.headersSent && typeof res.write === 'function') {
+      res.write(`event: error\ndata: ${JSON.stringify({ error: error.message || 'Request failed.', providers: error.providers || undefined })}\n\n`);
+      return res.end();
+    }
     const status = error.status || (error.providers ? 502 : 500);
     return res.status(status).json({ error: error.message || 'Request failed.', providers: error.providers || undefined });
   }
