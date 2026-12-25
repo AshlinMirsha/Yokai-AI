@@ -29,31 +29,35 @@ export default async function handler(req, res) {
     let conversation;
     if (conversationId) {
       if (typeof conversationId !== 'string' || conversationId.length > 80) return res.status(400).json({ error: 'Invalid conversation.' });
-      const found = await restRequest(auth, `conversations?id=eq.${encodeURIComponent(conversationId)}&select=id&limit=1`);
+      const found = await restRequest(auth, `conversations?id=eq.${encodeURIComponent(conversationId)}&select=id,document_id&limit=1`);
       if (!found?.length) return res.status(404).json({ error: 'Conversation was not found in your account.' });
       conversation = found[0];
+      if (documentId && conversation.document_id !== documentId) {
+        await restRequest(auth, `conversations?id=eq.${encodeURIComponent(conversation.id)}`, {
+          method: 'PATCH', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ document_id: documentId }),
+        });
+        conversation.document_id = documentId;
+      }
     } else {
       const title = message.trim().replace(/\s+/g, ' ').slice(0, 80);
       const created = await restRequest(auth, 'conversations?select=id,title,created_at', {
         method: 'POST',
         headers: { Prefer: 'return=representation' },
-        body: JSON.stringify({ user_id: auth.user.id, title }),
+        body: JSON.stringify({ user_id: auth.user.id, title, document_id: documentId || null }),
       });
       conversation = created?.[0];
       if (!conversation) throw new Error('Could not create a saved conversation.');
     }
 
     const prior = await restRequest(auth, `chat_messages?conversation_id=eq.${encodeURIComponent(conversation.id)}&select=role,content&order=created_at.asc&limit=30`);
-    const messages = [];
+    const messages = (prior || []).slice(-12).map(row => ({ role: row.role, content: String(row.content).slice(0, 8000) }));
     if (documentText) {
       messages.push({
         role: 'user',
-        content: `Use the uploaded document excerpt below as the primary source. Say when the answer is not supported by it.\n\nDocument: ${documentText}\n\nQuestion: ${message.trim()}`,
+        content: `Use this uploaded document excerpt as the primary source for the following conversation. Say when an answer is not supported by the excerpt.\n\nDocument: ${documentText}`,
       });
-    } else {
-      messages.push(...(prior || []).map(row => ({ role: row.role, content: row.content })));
-      messages.push({ role: 'user', content: message.trim() });
     }
+    messages.push({ role: 'user', content: message.trim() });
 
     await restRequest(auth, 'chat_messages', {
       method: 'POST',

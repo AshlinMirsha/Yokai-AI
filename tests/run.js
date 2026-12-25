@@ -1,0 +1,3 @@
+await import('./providers.test.js');
+await import('./routes.test.js');
+await import('../src/lib/docx.test.js');

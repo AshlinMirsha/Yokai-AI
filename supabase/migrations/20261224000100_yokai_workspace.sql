@@ -4,7 +4,7 @@ create table if not exists public.documents (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
   filename text not null check (length(filename) between 1 and 255),
-  storage_path text not null unique,
+  storage_path text not null unique check (storage_path like user_id::text || '/%'),
   extracted_text text not null default '' check (length(extracted_text) <= 1000000),
   byte_size bigint not null check (byte_size > 0 and byte_size <= 52428800),
   created_at timestamptz not null default now()
@@ -13,10 +13,13 @@ create table if not exists public.documents (
 create table if not exists public.conversations (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
+  document_id uuid references public.documents(id) on delete set null,
   title text not null check (length(title) between 1 and 100),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.conversations add column if not exists document_id uuid references public.documents(id) on delete set null;
 
 create table if not exists public.chat_messages (
   id uuid primary key default gen_random_uuid(),
@@ -29,23 +32,56 @@ create table if not exists public.chat_messages (
   created_at timestamptz not null default now()
 );
 
+create table if not exists public.saved_prompts (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  title text not null check (length(title) between 1 and 100),
+  instruction text not null check (length(instruction) between 1 and 12000),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.document_templates (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  title text not null check (length(title) between 1 and 100),
+  instruction text not null check (length(instruction) between 1 and 12000),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
 create index if not exists documents_user_created_idx on public.documents(user_id, created_at desc);
 create index if not exists conversations_user_updated_idx on public.conversations(user_id, updated_at desc);
 create index if not exists chat_messages_conversation_created_idx on public.chat_messages(conversation_id, created_at);
+create index if not exists saved_prompts_user_updated_idx on public.saved_prompts(user_id, updated_at desc);
+create index if not exists document_templates_user_updated_idx on public.document_templates(user_id, updated_at desc);
 
 alter table public.documents enable row level security;
 alter table public.conversations enable row level security;
 alter table public.chat_messages enable row level security;
-grant select, insert, update, delete on public.documents, public.conversations to authenticated;
+alter table public.saved_prompts enable row level security;
+alter table public.document_templates enable row level security;
+grant select, insert, update, delete on public.documents, public.conversations, public.saved_prompts, public.document_templates to authenticated;
 grant select, insert on public.chat_messages to authenticated;
 
 drop policy if exists "Users manage their documents" on public.documents;
 create policy "Users manage their documents" on public.documents
   for all to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
+drop policy if exists "Users manage their saved prompts" on public.saved_prompts;
+create policy "Users manage their saved prompts" on public.saved_prompts
+  for all to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);
+drop policy if exists "Users manage their document templates" on public.document_templates;
+create policy "Users manage their document templates" on public.document_templates
+  for all to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);
+
 drop policy if exists "Users manage their conversations" on public.conversations;
 create policy "Users manage their conversations" on public.conversations
-  for all to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);
+  for all to authenticated using (auth.uid() = user_id) with check (
+    auth.uid() = user_id and (document_id is null or exists (
+      select 1 from public.documents d where d.id = document_id and d.user_id = auth.uid()
+    ))
+  );
 
 drop policy if exists "Users read their messages" on public.chat_messages;
 create policy "Users read their messages" on public.chat_messages

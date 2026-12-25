@@ -1,6 +1,6 @@
-import test from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { configuredProviders, generateWithFallback, probeProvider } from './providers.js';
+import { configuredProviders, generateWithFallback, probeProvider } from '../api/_lib/providers.js';
 
 const names = ['GEMINI_API_KEY', 'GEMINI_MODEL', 'GROQ_API_KEY', 'GROQ_MODEL', 'OPENROUTER_API_KEY', 'OPENROUTER_MODEL', 'NVIDIA_API_KEY', 'NVIDIA_MODEL', 'HF_TOKEN', 'HF_MODEL'];
 
@@ -26,7 +26,7 @@ test('uses selected provider first, falls back on provider errors, and returns a
 }, async () => {
   const originalFetch = globalThis.fetch;
   const calls = [];
-  globalThis.fetch = async (url, init) => {
+  globalThis.fetch = async url => {
     calls.push(String(url));
     if (String(url).includes('groq.com')) return new Response(JSON.stringify({ error: { message: 'rate limited' } }), { status: 429 });
     return new Response(JSON.stringify({ choices: [{ message: { content: 'real provider answer' } }] }), { status: 200 });

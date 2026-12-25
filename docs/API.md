@@ -40,7 +40,7 @@ Requires a valid Supabase access token. The migration’s `consume_chat_rate_lim
 }
 ```
 
-`message` is limited to 12,000 characters. When `documentId` is supplied, the API reads extracted text through the authenticated user’s Supabase session and passes up to 30,000 characters as context. It persists the user message and successful provider response in `conversations` and `chat_messages`.
+`message` is limited to 12,000 characters. When `documentId` is supplied, the API reads extracted text through the authenticated user’s Supabase session and passes up to 30,000 characters as context. The conversation keeps its selected document ID so later turns and reopened conversations retain their document context. It persists the user message and successful provider response in `conversations` and `chat_messages`.
 
 Success:
 

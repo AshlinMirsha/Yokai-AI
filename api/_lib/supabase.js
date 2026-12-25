@@ -6,7 +6,7 @@ export function supabaseConfig() {
 }
 
 export async function authenticatedUser(req) {
-  const authorization = req.headers.authorization || '';
+  const authorization = req.headers?.authorization || '';
   const token = authorization.startsWith('Bearer ') ? authorization.slice(7) : '';
   if (!token) return { error: 'Sign in to continue.', status: 401 };
   const { url, anonKey } = supabaseConfig();

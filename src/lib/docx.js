@@ -18,12 +18,14 @@ async function documentXml(file) {
     if (readUint32(view, cursor) !== 0x02014b50) throw new Error('The DOCX archive is damaged.');
     const method = readUint16(view, cursor + 10);
     const compressedSize = readUint32(view, cursor + 20);
+    const uncompressedSize = readUint32(view, cursor + 24);
     const nameLength = readUint16(view, cursor + 28);
     const extraLength = readUint16(view, cursor + 30);
     const commentLength = readUint16(view, cursor + 32);
     const localOffset = readUint32(view, cursor + 42);
     const name = decoder.decode(new Uint8Array(bytes, cursor + 46, nameLength));
     if (name === 'word/document.xml') {
+      if (uncompressedSize > 25 * 1024 * 1024) throw new Error('The DOCX text part is unusually large and was stopped for safety.');
       const localNameLength = readUint16(view, localOffset + 26);
       const localExtraLength = readUint16(view, localOffset + 28);
       const start = localOffset + 30 + localNameLength + localExtraLength;
@@ -33,7 +35,23 @@ async function documentXml(file) {
         throw new Error('This browser cannot extract compressed DOCX files. Try an updated Chrome, Edge, or Firefox browser.');
       }
       const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-      return decoder.decode(await new Response(stream).arrayBuffer());
+      const reader = stream.getReader();
+      const chunks = [];
+      let total = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > 25 * 1024 * 1024) {
+          await reader.cancel();
+          throw new Error('The DOCX text part is unusually large and was stopped for safety.');
+        }
+        chunks.push(value);
+      }
+      const extracted = new Uint8Array(total);
+      let offset = 0;
+      for (const chunk of chunks) { extracted.set(chunk, offset); offset += chunk.byteLength; }
+      return decoder.decode(extracted);
     }
     cursor += 46 + nameLength + extraLength + commentLength;
   }

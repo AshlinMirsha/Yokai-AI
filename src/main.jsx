@@ -8,7 +8,7 @@ import { extractDocxText } from './lib/docx';
 const nav = [
   ['dashboard', '+ New Chat'],
   ['documents', '▧ My Documents'],
-  ['jobs', '◷ Recent Jobs'],
+  ['jobs', '◷ Recent Chats'],
   ['templates', '▣ Templates'],
   ['prompts', '☆ Saved Prompts'],
   ['settings', '⚙ Settings']
@@ -210,7 +210,7 @@ function Landing({ go }) {
               </div>
 
               {/* Progress Steps Timeline */}
-              <div className="grid grid-cols-4 gap-2 text-center my-6 py-2 border-t border-b border-slate-200/80">
+              <div className="grid grid-cols-3 gap-2 text-center my-6 py-2 border-t border-b border-slate-200/80">
                 <div>
                   <div className="mx-auto h-6 w-6 rounded-full bg-violet-600 text-white font-bold text-xs grid place-items-center mb-1 animate-pulse">
                     🟣
@@ -428,6 +428,8 @@ function Dashboard({ user }) {
   useEffect(() => { loadDocuments(); }, [user?.id]);
 
   useEffect(() => {
+    const savedPrompt = sessionStorage.getItem('yokai.prompt');
+    if (savedPrompt) { setPrompt(savedPrompt); sessionStorage.removeItem('yokai.prompt'); }
     const nextDocument = sessionStorage.getItem('yokai.documentId');
     if (nextDocument) { setSelectedDocument(nextDocument); sessionStorage.removeItem('yokai.documentId'); }
     const nextConversation = sessionStorage.getItem('yokai.conversationId');
@@ -499,7 +501,7 @@ function Dashboard({ user }) {
     if (!provider) { setNotice('No AI provider is configured on the server.'); setNoticeKind('error'); return; }
     const { data: { session } } = await supabase.auth.getSession();
     if (!session) { setNotice('Your session expired. Sign in again.'); setNoticeKind('error'); return; }
-    setBusy(true); setNotice('');
+    setBusy(true); setNotice(''); setAnswer('');
     try {
       const response = await fetch('/api/chat', {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
@@ -539,7 +541,7 @@ function Dashboard({ user }) {
           <Glass className="p-4 rounded-2xl"><textarea id="yokai-prompt" value={prompt} onChange={event => setPrompt(event.target.value)} maxLength={12000}
             className="h-32 w-full resize-none bg-transparent font-hand text-lg text-slate-900 outline-none placeholder:text-slate-400" placeholder="Ask a question or give Yokai an instruction…" />
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 pt-3">
-              <button disabled={busy} onClick={() => ask(`Rewrite this as a clear, specific instruction while preserving its intent. Return only the improved instruction:\n\n${prompt}`, true)} className="font-hand text-base font-bold text-violet-600 hover:underline disabled:opacity-50">✧ Enhance with AI</button>
+              <button disabled={busy || !prompt.trim()} onClick={() => ask(`Rewrite this as a clear, specific instruction while preserving its intent. Return only the improved instruction:\n\n${prompt}`, true)} className="font-hand text-base font-bold text-violet-600 hover:underline disabled:opacity-50">✧ Enhance with AI</button>
               <select aria-label="AI provider" value={provider} onChange={event => setProvider(event.target.value)} className="max-w-full rounded-lg border border-violet-200 bg-white/80 px-2 py-1 font-hand text-sm text-slate-700">
                 {providers.length ? providers.map(item => <option key={item.id} value={item.id}>{item.label} · {item.model}</option>) : <option value="">No configured models</option>}
               </select>
@@ -572,6 +574,10 @@ function Collection({ page, user, setPage }) {
   const title = { documents: 'My Documents', jobs: 'Recent Conversations', templates: 'Templates', prompts: 'Saved Prompts', settings: 'Settings', profile: 'User Profile' }[page] || 'Workspace';
   const [documents, setDocuments] = useState([]);
   const [conversations, setConversations] = useState([]);
+  const [items, setItems] = useState([]);
+  const [itemTitle, setItemTitle] = useState('');
+  const [itemInstruction, setItemInstruction] = useState('');
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -587,6 +593,11 @@ function Collection({ page, user, setPage }) {
         const response = await fetch('/api/conversations', { headers: { Authorization: `Bearer ${session?.access_token || ''}` } });
         const data = await response.json();
         if (active) { setConversations(data.conversations || []); setError(response.ok ? '' : data.error || 'Could not load conversations.'); }
+      }
+      if (page === 'prompts' || page === 'templates') {
+        const table = page === 'prompts' ? 'saved_prompts' : 'document_templates';
+        const { data, error: queryError } = await supabase.from(table).select('id,title,instruction,created_at').order('updated_at', { ascending: false });
+        if (active) { setItems(data || []); setError(queryError?.message || ''); }
       }
     };
     load().catch(loadError => { if (active) setError(loadError.message || 'Could not load workspace data.'); });
@@ -604,7 +615,7 @@ function Collection({ page, user, setPage }) {
           <p className="mt-1 font-hand text-sm text-slate-500">{(doc.byte_size / 1024 / 1024).toFixed(2)} MB · {new Date(doc.created_at).toLocaleDateString()}</p>
           <button onClick={() => { sessionStorage.setItem('yokai.documentId', doc.id); setPage('dashboard'); }} className="mt-4 font-hand text-sm font-bold text-violet-600 hover:underline">Ask Yokai about this →</button>
         </Glass>)}</div>
-      </section><AsidePanel title="Private storage" items={[`${documents.length} saved document${documents.length === 1 ? '' : 's'}`, 'Row-level access enabled']} /></div>
+      </section><AsidePanel title="Private storage" items={[`${documents.length} saved document${documents.length === 1 ? '' : 's'}`, 'DOCX only · 50 MB max']} /></div>
     </Page>
   );
 
@@ -612,7 +623,7 @@ function Collection({ page, user, setPage }) {
     <Page title={title}>
       {error && <Glass role="alert" className="mb-4 p-4 font-hand text-rose-700">{error}</Glass>}
       {!error && conversations.length === 0 && <Glass className="p-8 text-center rounded-2xl"><h2 className="font-hand text-3xl text-slate-900">No saved conversations yet</h2><p className="mt-2 font-hand text-lg text-slate-600">Your AI chats will appear here after your first question.</p><Button className="mt-4" onClick={() => setPage('dashboard')}>Start a chat</Button></Glass>}
-      <div className="grid gap-4">{conversations.map(item => <Glass className="p-5 rounded-2xl" key={item.id}><h2 className="font-hand text-2xl font-bold text-slate-900">{item.title}</h2><p className="font-hand text-sm text-slate-500">{item.chat_messages?.length || 0} saved messages · {new Date(item.created_at).toLocaleString()}</p><p className="mt-3 line-clamp-2 whitespace-pre-wrap font-hand text-base text-slate-700">{item.chat_messages?.at(-1)?.content || ''}</p><button onClick={() => { sessionStorage.setItem('yokai.conversationId', item.id); setPage('dashboard'); }} className="mt-3 font-hand text-sm font-bold text-violet-600 hover:underline">Open conversation →</button></Glass>)}</div>
+      <div className="grid gap-4">{conversations.map(item => <Glass className="p-5 rounded-2xl" key={item.id}><h2 className="font-hand text-2xl font-bold text-slate-900">{item.title}</h2><p className="font-hand text-sm text-slate-500">{item.chat_messages?.length || 0} saved messages · {new Date(item.created_at).toLocaleString()}</p><p className="mt-3 line-clamp-2 whitespace-pre-wrap font-hand text-base text-slate-700">{item.chat_messages?.at(-1)?.content || ''}</p><button onClick={() => { sessionStorage.setItem('yokai.conversationId', item.id); if (item.document_id) sessionStorage.setItem('yokai.documentId', item.document_id); else sessionStorage.removeItem('yokai.documentId'); setPage('dashboard'); }} className="mt-3 font-hand text-sm font-bold text-violet-600 hover:underline">Open conversation →</button></Glass>)}</div>
     </Page>
   );
 
@@ -622,20 +633,41 @@ function Collection({ page, user, setPage }) {
     return <Page title={title}><Glass className="p-7 rounded-2xl flex items-center gap-6"><span className="avatar large border border-slate-200">{initials}</span><div><h2 className="font-hand text-4xl font-normal text-slate-900">{name}</h2><p className="font-hand text-lg text-slate-500">{user?.email}</p><p className="mt-2 font-hand text-base text-slate-600">Signed in with Supabase Auth.</p></div></Glass></Page>;
   }
 
-  if (page === 'settings') return <Page title={title}><Glass className="p-6 rounded-2xl"><h2 className="font-hand text-2xl font-bold text-slate-900">AI provider</h2><p className="mt-2 font-hand text-lg text-slate-600">Choose a configured model from the dashboard. Provider credentials stay on the server and are never sent to this page.</p><h2 className="mt-6 font-hand text-2xl font-bold text-slate-900">Account</h2><p className="mt-2 font-hand text-lg text-slate-600">Documents and conversations are isolated by Supabase row-level security. To delete account data, use the Supabase account controls.</p></Glass></Page>;
+  if (page === 'settings') return <Page title={title}><Glass className="p-6 rounded-2xl"><h2 className="font-hand text-2xl font-bold text-slate-900">AI provider</h2><p className="mt-2 font-hand text-lg text-slate-600">Choose a configured model from the dashboard. Provider credentials stay on the server and are never sent to this page.</p><h2 className="mt-6 font-hand text-2xl font-bold text-slate-900">Account</h2><p className="mt-2 font-hand text-lg text-slate-600">After the workspace migration is applied, documents and conversations are scoped by Supabase row-level security. To delete account data, use the Supabase account controls.</p></Glass></Page>;
 
-  const featureName = page === 'templates' ? 'templates' : 'saved prompts';
-  return <Page title={title}><Glass className="p-8 text-center rounded-2xl"><h2 className="font-hand text-3xl text-slate-900">No {featureName} configured</h2><p className="mt-2 font-hand text-lg text-slate-600">This workspace does not yet store {featureName}. Use the dashboard quick prompts or ask a model directly.</p><Button className="mt-4" onClick={() => setPage('dashboard')}>Open dashboard</Button></Glass></Page>;
-}
+  const saveItem = async event => {
+    event.preventDefault();
+    if (!itemTitle.trim() || !itemInstruction.trim() || !supabase || !user) return;
+    setSaving(true); setError('');
+    const table = page === 'prompts' ? 'saved_prompts' : 'document_templates';
+    const { data, error: saveError } = await supabase.from(table).insert({
+      user_id: user.id, title: itemTitle.trim(), instruction: itemInstruction.trim(),
+    }).select('id,title,instruction,created_at').single();
+    if (saveError) setError(saveError.message);
+    else { setItems(current => [data, ...current]); setItemTitle(''); setItemInstruction(''); }
+    setSaving(false);
+  };
 
-function Toolbar({ placeholder }) {
-  return (
-    <Glass className="mb-5 p-3 flex items-center gap-3 rounded-2xl">
-      <input placeholder={placeholder} className="min-w-0 flex-1 bg-transparent px-3 font-hand text-lg text-slate-900 outline-none placeholder:text-slate-400" />
-      <button className="secondary rounded-xl px-4 py-1.5 font-hand text-sm font-bold">Filter</button>
-      <button className="secondary rounded-xl px-4 py-1.5 font-hand text-sm font-bold">Sort</button>
+  const removeItem = async id => {
+    const table = page === 'prompts' ? 'saved_prompts' : 'document_templates';
+    const { error: deleteError } = await supabase.from(table).delete().eq('id', id);
+    if (deleteError) setError(deleteError.message); else setItems(current => current.filter(item => item.id !== id));
+  };
+
+  const featureName = page === 'templates' ? 'template' : 'saved prompt';
+  return <Page title={title}><div className="grid gap-5 lg:grid-cols-[minmax(260px,.8fr)_minmax(0,1.2fr)]">
+    <Glass className="p-5 rounded-2xl"><h2 className="font-hand text-2xl font-bold text-slate-900">Save a {featureName}</h2>
+      <form onSubmit={saveItem} className="mt-4 grid gap-3"><input required maxLength={100} value={itemTitle} onChange={event => setItemTitle(event.target.value)} placeholder="Title" className="rounded-xl border border-slate-200 bg-white/80 px-3 py-2 font-hand text-lg" />
+        <textarea required maxLength={12000} value={itemInstruction} onChange={event => setItemInstruction(event.target.value)} placeholder={page === 'templates' ? 'Instructions to use with this template…' : 'Reusable prompt text…'} className="min-h-36 rounded-xl border border-slate-200 bg-white/80 px-3 py-2 font-hand text-lg" />
+        <button type="submit" disabled={saving} className="primary rounded-xl px-4 py-2 font-hand text-base font-bold disabled:opacity-50">{saving ? 'Saving…' : `Save ${featureName}`}</button>
+      </form>
     </Glass>
-  );
+    <section className="grid content-start gap-4">{error && <Glass role="alert" className="p-3 font-hand text-rose-700">{error}</Glass>}
+      {!error && items.length === 0 && <Glass className="p-6 text-center rounded-2xl"><p className="font-hand text-lg text-slate-600">No {page === 'templates' ? 'templates' : 'saved prompts'} yet.</p></Glass>}
+      {items.map(item => <Glass className="p-5 rounded-2xl" key={item.id}><h2 className="font-hand text-2xl font-bold text-slate-900">{item.title}</h2><p className="mt-2 whitespace-pre-wrap font-hand text-base text-slate-700">{item.instruction}</p>
+        <div className="mt-4 flex gap-3 border-t border-slate-200/80 pt-3"><button onClick={() => { sessionStorage.setItem('yokai.prompt', item.instruction); setPage('dashboard'); }} className="font-hand text-sm font-bold text-violet-600 hover:underline">Use in chat →</button><button onClick={() => removeItem(item.id)} className="font-hand text-sm font-bold text-rose-600 hover:underline">Delete</button></div>
+      </Glass>)}
+    </section></div></Page>;
 }
 
 function AsidePanel({ title, items }) {

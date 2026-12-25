@@ -20,12 +20,12 @@
 
 ## Data and access control
 
-`documents` stores filename, private storage path, byte size, and extracted document text. Storage paths begin with the user UUID. `conversations` and `chat_messages` persist chat history. RLS policies scope all records and Storage objects to `auth.uid()`; chat message policies also verify conversation ownership. The rate limiter uses an atomic SQL upsert and only permits the authenticated user to check their own bucket.
+`documents` stores filename, private storage path, byte size, and extracted document text. Storage paths begin with the user UUID. `conversations` stores an optional owned document association, and `chat_messages` persists chat history. `saved_prompts` and `document_templates` hold per-user reusable instructions. RLS policies scope all records and Storage objects to `auth.uid()`; conversation document references and chat message policies also verify ownership. The rate limiter uses an atomic SQL upsert and only permits the authenticated user to check their own bucket.
 
 The browser extracts text from the DOCX `word/document.xml` part. File bytes are uploaded directly to the private Supabase bucket, avoiding Vercel request body limits. The extracted text is capped at one million characters in the database and at 30,000 characters per AI request.
 
 ## Current limitations
 
 - The repository contains no DOCX mutation/export pipeline. Uploaded documents can be queried, but Yokai does not edit a DOCX while preserving layout or produce a filled DOCX download.
-- Templates, saved prompts, and background document jobs are not backed by data tables or worker code. The UI now shows honest empty states rather than simulated records.
+- Background document jobs are not backed by worker code. The app answers document questions directly and does not show simulated job records.
 - Supabase project configuration, Auth providers, redirect URLs, and applying migrations are project-owner operations. Source changes alone do not modify the live Supabase project or Vercel deployment.
