@@ -3,3 +3,4 @@ dist/
 .vite/
 storage/
 .env
+.env.local

@@ -7,13 +7,14 @@ The current app does **not** edit or export a formatting-preserved DOCX. The Fas
 ## Local setup
 
 1. Copy `.env.example` to `.env` and fill in the Supabase URL and publishable/anon key. Add one or more AI provider credentials and model IDs. Keep AI credentials server-only: never name them with a `VITE_` prefix.
-2. Apply the SQL migration to the linked Supabase project:
+2. For local development, start the isolated Supabase stack and apply the migration locally:
 
    ```bash
-   supabase login
-   supabase link --project-ref <project-ref>
-   supabase db push
+   supabase start
+   supabase db reset
    ```
+
+   The local Supabase API URL and anon key must be used by the app. Put these in an ignored `.env.local` file to keep the remote values in `.env` intact. For a remote project, first verify that its project ref matches `VITE_SUPABASE_URL`; apply the migration only after backing up and reviewing the target.
 
 3. Install and run:
 
@@ -54,6 +55,7 @@ Provider failures return errors and fallback details. The API does not fabricate
 
 ```bash
 npm test
+npm run test:integration # requires local Supabase running
 npm run build
 ```
 
@@ -61,4 +63,4 @@ Tests for provider fallback use mocked HTTP responses and do not prove live prov
 
 ## Deployment
 
-The root `vercel.json` provides an SPA fallback; Vercel serves files under `api/` as Node functions. Configure Vercel environment variables and apply the Supabase migration before deploying. No production deployment is performed by these instructions.
+The root `vercel.json` provides an SPA fallback; Vercel serves files under `api/` as Node functions. Configure Vercel environment variables and apply the Supabase migration to the verified target project before deploying. Confirm the Supabase project ref and run the local database integration checks before any remote migration. No production deployment is performed by these instructions.
