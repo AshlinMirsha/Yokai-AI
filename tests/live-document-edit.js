@@ -62,6 +62,8 @@ try {
   assert.equal(response.statusCode, 200, 'real Gemini document edit completes');
   assert.ok(response.body.editCount > 0, 'real inference returns at least one validated paragraph edit');
   assert.equal(response.body.provider, 'gemini');
+  assert.equal(response.body.document.filename, 'Practicum1_completed.docx');
+  assert.ok(response.body.conversationId, 'the document instruction is attached to a saved conversation');
   generatedPath = response.body.document.storage_path;
   const download = await fetch(`${base}/storage/v1/object/authenticated/documents/${generatedPath}`, {
     headers: { apikey: local.ANON_KEY, Authorization: `Bearer ${userToken}` },
@@ -75,6 +77,13 @@ try {
   assert.equal(generated.paragraphs[1].text, 'Student Name: Ashlin Mirsha R K', 'real model replaced the requested name');
   assert.equal(generated.paragraphs[2].text, source.paragraphs[2].text, 'unrelated registration number is unchanged');
   assert.ok(generatedZip.file('word/media/image1.png'), 'embedded image remains in the generated package');
+  const saved = await fetch(`${base}/rest/v1/chat_messages?conversation_id=eq.${response.body.conversationId}&select=role,content&order=created_at.asc`, {
+    headers: { apikey: local.ANON_KEY, Authorization: `Bearer ${userToken}` },
+  });
+  assert.equal(saved.status, 200, 'document conversation messages are persisted');
+  const savedMessages = await saved.json();
+  assert.deepEqual(savedMessages.map(message => message.role), ['user', 'assistant']);
+  assert.match(savedMessages[1].content, /Practicum1_completed\.docx/);
   const originalCheck = await fetch(`${base}/storage/v1/object/authenticated/documents/${originalPath}`, {
     headers: { apikey: local.ANON_KEY, Authorization: `Bearer ${userToken}` },
   });
