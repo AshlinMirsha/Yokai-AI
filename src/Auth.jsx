@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from './lib/supabase';
+import { isValidEmail, normalizeEmail } from './lib/email';
+import { getAuthErrorMessage } from './lib/auth-errors';
 
 /* Clean Purple Cat Face Logo (SVG with transparent background) */
 function CatLogoIcon({ className = 'h-10 w-10' }) {
@@ -83,15 +85,6 @@ function Field({label, placeholder, type = 'text', value, onChange, icon}) {
   );
 }
 
-function getErrorMessage(error) {
-  const message = error?.message?.toLowerCase() || '';
-  if (message.includes('invalid login credentials')) return 'Invalid email or password.';
-  if (message.includes('already registered') || message.includes('user already')) return 'An account with this email already exists.';
-  if (message.includes('password')) return 'Password must be at least 6 characters.';
-  if (message.includes('email')) return 'Enter a valid email address.';
-  return error?.message || 'Authentication failed. Please try again.';
-}
-
 export default function ConnectedAuth({mode, setMode, enter}) {
   const forgot = mode === 'forgot';
   const [form, setForm] = useState({name: '', email: '', password: '', confirmPassword: ''});
@@ -102,30 +95,32 @@ export default function ConnectedAuth({mode, setMode, enter}) {
     if (callbackError) setMessage(callbackError);
   }, []);
   const [busy, setBusy] = useState(false);
-  const update = field => event => setForm({...form, [field]: event.target.value});
+  const update = field => event => setForm({...form, [field]: field === 'email' ? normalizeEmail(event.target.value) : event.target.value});
 
   const googleSignIn = async () => {
     setMessage('');
     if (!supabase) { setMessage('Connect your Supabase project with VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY first.'); return; }
     setBusy(true);
     const {error} = await supabase.auth.signInWithOAuth({provider: 'google', options: {redirectTo: window.location.origin}});
-    if (error) { setMessage(getErrorMessage(error)); setBusy(false); }
+    if (error) { setMessage(getAuthErrorMessage(error)); setBusy(false); }
   };
 
   const submit = async event => {
     event.preventDefault();
     setMessage('');
     if (!supabase) { setMessage('Connect your Supabase project with VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY first.'); return; }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) { setMessage('Enter a valid email address.'); return; }
+    const email = normalizeEmail(form.email);
+    if (!isValidEmail(email)) { setMessage('Enter a valid email address.'); return; }
+    if (email !== form.email) setForm(current => ({...current, email}));
     if (!forgot && form.password.length < 6) { setMessage('Password must be at least 6 characters.'); return; }
     if (mode === 'signup' && form.password !== form.confirmPassword) { setMessage('Passwords do not match.'); return; }
     setBusy(true);
     try {
       let result;
-      if (forgot) result = await supabase.auth.resetPasswordForEmail(form.email, {redirectTo: window.location.origin});
-      else if (mode === 'signup') result = await supabase.auth.signUp({email: form.email, password: form.password, options: {data: {full_name: form.name}}});
-      else result = await supabase.auth.signInWithPassword({email: form.email, password: form.password});
-      if (result.error) { setMessage(getErrorMessage(result.error)); return; }
+      if (forgot) result = await supabase.auth.resetPasswordForEmail(email, {redirectTo: window.location.origin});
+      else if (mode === 'signup') result = await supabase.auth.signUp({email, password: form.password, options: {data: {full_name: form.name}}});
+      else result = await supabase.auth.signInWithPassword({email, password: form.password});
+      if (result.error) { setMessage(getAuthErrorMessage(result.error)); return; }
       if (forgot) { setMessage('Check your email for a password reset link.'); return; }
       if (mode === 'signup' && !result.data.session) { setMessage('Check your email to confirm your account.'); return; }
       const { data: { session } = {}, error: sessionError } = await supabase.auth.getSession();

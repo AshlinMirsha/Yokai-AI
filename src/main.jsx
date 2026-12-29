@@ -769,14 +769,26 @@ function Collection({ page, user, setPage }) {
   const [saving, setSaving] = useState(false);
   const [downloading, setDownloading] = useState('');
   const [error, setError] = useState('');
+  const [documentsLoading, setDocumentsLoading] = useState(page === 'documents');
 
   useEffect(() => {
     let active = true;
     const load = async () => {
-      if (!supabase || !user) return;
+      if (!supabase || !user) {
+        if (page === 'documents' && active) {
+          setError('Could not connect to your document workspace. Sign in again and retry.');
+          setDocumentsLoading(false);
+        }
+        return;
+      }
       if (page === 'documents') {
+        setDocumentsLoading(true);
         const { data, error: queryError } = await supabase.from('documents').select('id,filename,byte_size,created_at,storage_path,generated_from').order('created_at', { ascending: false });
-        if (active) { setDocuments(data || []); setError(queryError?.message || ''); }
+        if (active) {
+          setDocuments(data || []);
+          setError(queryError?.message || '');
+          setDocumentsLoading(false);
+        }
       }
       if (page === 'jobs') {
         const { data: { session } } = await supabase.auth.getSession();
@@ -790,7 +802,11 @@ function Collection({ page, user, setPage }) {
         if (active) { setItems(data || []); setError(queryError?.message || ''); }
       }
     };
-    load().catch(loadError => { if (active) setError(loadError.message || 'Could not load workspace data.'); });
+    load().catch(loadError => {
+      if (!active) return;
+      setError(loadError.message || 'Could not load workspace data.');
+      if (page === 'documents') setDocumentsLoading(false);
+    });
     return () => { active = false; };
   }, [page, user?.id]);
 
@@ -815,7 +831,8 @@ function Collection({ page, user, setPage }) {
     <Page title={title}>
       <div className="workspace-grid"><section>
         {error && <Glass role="alert" className="mb-4 p-4 font-hand text-rose-700">{error}</Glass>}
-        {!error && documents.length === 0 && <Glass className="p-8 text-center rounded-2xl"><h2 className="font-hand text-3xl text-slate-900">No documents yet</h2><p className="mt-2 font-hand text-lg text-slate-600">Upload a DOCX from your dashboard to keep it in your private workspace.</p><Button className="mt-4" onClick={() => setPage('dashboard')}>Upload a document</Button></Glass>}
+        {documentsLoading && <Glass role="status" className="p-8 text-center rounded-2xl font-hand text-lg text-violet-700">Loading your documents…</Glass>}
+        {!documentsLoading && !error && documents.length === 0 && <Glass className="p-8 text-center rounded-2xl"><h2 className="font-hand text-3xl text-slate-900">No documents yet</h2><p className="mt-2 font-hand text-lg text-slate-600">Upload a DOCX from your dashboard to keep it in your private workspace.</p><Button className="mt-4" onClick={() => setPage('dashboard')}>Upload a document</Button></Glass>}
         <div className="document-grid gap-5">{documents.map(doc => <Glass className="p-5 rounded-2xl" key={doc.id}>
           <b className="grid h-10 w-9 place-items-center rounded-lg bg-blue-600 text-white font-bold shadow-sm">W</b>
           <h3 className="mt-4 truncate font-hand text-lg font-bold text-slate-900">{doc.filename}</h3>
