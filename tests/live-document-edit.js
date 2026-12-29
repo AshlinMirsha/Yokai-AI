@@ -26,7 +26,8 @@ let generatedPath;
 const zip = new JSZip();
 zip.file('[Content_Types].xml', '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
 zip.file('_rels/.rels', '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
-zip.file('word/document.xml', '<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>Project summary</w:t></w:r></w:p><w:p><w:r><w:t>Project details: [TODO]</w:t></w:r></w:p><w:sectPr/></w:body></w:document>');
+zip.file('word/document.xml', '<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>Practicum Report</w:t></w:r></w:p><w:p><w:r><w:t>Student Name: Abinisha T R</w:t></w:r></w:p><w:p><w:r><w:t>Registration number: 12345</w:t></w:r></w:p><w:sectPr/></w:body></w:document>');
+zip.file('word/media/image1.png', Buffer.from([4, 3, 2, 1]));
 const originalBytes = await zip.generateAsync({ type: 'nodebuffer' });
 const base = local.API_URL;
 
@@ -48,14 +49,14 @@ try {
   assert.ok(uploaded.ok, 'owner uploads the local fixture');
   const created = await fetch(`${base}/rest/v1/documents?select=id`, {
     method: 'POST', headers: { apikey: local.ANON_KEY, Authorization: `Bearer ${userToken}`, 'Content-Type': 'application/json', Prefer: 'return=representation' },
-    body: JSON.stringify({ user_id: userId, filename: 'live_edit_test.docx', storage_path: originalPath, extracted_text: 'Project summary\nProject details: [TODO]', byte_size: originalBytes.length }),
+    body: JSON.stringify({ user_id: userId, filename: 'Practicum1.docx', storage_path: originalPath, extracted_text: 'Practicum Report\nStudent Name: Abinisha T R\nRegistration number: 12345', byte_size: originalBytes.length }),
   });
   assert.equal(created.status, 201, 'local document metadata saves');
   const original = (await created.json())[0];
   const response = { statusCode: 200, body: null, status(code) { this.statusCode = code; return this; }, setHeader() {}, json(body) { this.body = body; return this; } };
   await editDocument({ method: 'POST', headers: { authorization: `Bearer ${userToken}` }, body: {
     documentId: original.id,
-    instruction: 'Complete the TODO by clearly marking the missing project facts that the user must provide. Do not invent any facts. Keep the project heading unchanged.',
+    instruction: 'Instead of Abinisha T R, put Ashlin Mirsha R K and give me the full document in DOCX.',
     provider: 'gemini',
   } }, response);
   assert.equal(response.statusCode, 200, 'real Gemini document edit completes');
@@ -66,10 +67,14 @@ try {
     headers: { apikey: local.ANON_KEY, Authorization: `Bearer ${userToken}` },
   });
   assert.equal(download.status, 200, 'owner downloads generated DOCX');
-  const generated = await inspectDocx(Buffer.from(await download.arrayBuffer()));
+  const generatedBytes = Buffer.from(await download.arrayBuffer());
+  const generated = await inspectDocx(generatedBytes);
+  const generatedZip = await JSZip.loadAsync(generatedBytes);
   const source = await inspectDocx(originalBytes);
   assert.equal(generated.paragraphs[0].text, source.paragraphs[0].text, 'unmodified heading is preserved');
-  assert.notEqual(generated.paragraphs[1].text, source.paragraphs[1].text, 'real model changed the requested TODO paragraph');
+  assert.equal(generated.paragraphs[1].text, 'Student Name: Ashlin Mirsha R K', 'real model replaced the requested name');
+  assert.equal(generated.paragraphs[2].text, source.paragraphs[2].text, 'unrelated registration number is unchanged');
+  assert.ok(generatedZip.file('word/media/image1.png'), 'embedded image remains in the generated package');
   const originalCheck = await fetch(`${base}/storage/v1/object/authenticated/documents/${originalPath}`, {
     headers: { apikey: local.ANON_KEY, Authorization: `Bearer ${userToken}` },
   });

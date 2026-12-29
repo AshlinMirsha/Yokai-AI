@@ -122,8 +122,9 @@ globalThis.fetch = async (url, init) => {
   if (String(url).startsWith('https://generativelanguage.googleapis.com/')) {
     observedProviderBody = JSON.parse(init.body);
     const prompt = observedProviderBody.contents?.map(item => item.parts?.map(part => part.text).join('')).join('\n') || '';
-    if (prompt.includes('Return only valid JSON in this exact shape')) {
-      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ edits: [
+    if (prompt.includes('Return only valid JSON with exactly these keys')) {
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({
+        status: 'ready', message: 'The document was updated.', edits: [
         { target_id: 'paragraph_2', action: 'replace_text', content: 'Completed body text.' },
         { target_id: 'paragraph_3', action: 'fill_empty', content: 'Added conclusion.' },
       ] }) }] } }] }), { status: 200 });

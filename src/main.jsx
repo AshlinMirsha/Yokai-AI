@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
 import ConnectedAuth from './Auth';
 import { supabase } from './lib/supabase';
 import { extractDocxText } from './lib/docx';
+import { restorePromptAfterFailure, shouldSubmitOnEnter } from './lib/submission';
 
 const nav = [
   ['dashboard', '+ New Chat'],
@@ -13,6 +14,8 @@ const nav = [
   ['prompts', '☆ Saved Prompts'],
   ['settings', '⚙ Settings']
 ];
+
+const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
 const scrollTo = id => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
@@ -312,54 +315,60 @@ function Landing({ go }) {
   );
 }
 
-function Sidebar({ page, setPage, onLogout, user }) {
+function Sidebar({ page, setPage, onLogout, user, onNewChat, onOpenConversation }) {
   const displayName = user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'Account';
   const initials = displayName.split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase();
+  const [conversations, setConversations] = useState([]);
+  const [search, setSearch] = useState('');
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) return;
+      const response = await fetch('/api/conversations', { headers: { Authorization: `Bearer ${session.access_token}` } });
+      const data = await response.json().catch(() => ({}));
+      if (active && response.ok) setConversations(data.conversations || []);
+    };
+    load().catch(() => {});
+    return () => { active = false; };
+  }, [page]);
+  const visibleConversations = conversations.filter(item => (item.title || '').toLowerCase().includes(search.toLowerCase()));
   return (
-    <aside className="sidebar glass rounded-[28px] p-5 flex flex-col justify-between min-h-[calc(100vh-40px)]">
+    <aside className="sidebar yokai-sidebar glass rounded-[28px] p-4 flex flex-col min-h-[calc(100vh-12px)]">
       <div>
-        <div className="mb-7 flex items-center gap-3 px-2">
-          <Mascot />
+        <div className="mb-5 flex items-center gap-3 px-2">
+          <span className="yokai-brand-mark"><img src="/cat-mascot.png" alt="" /></span>
           <div>
-            <strong className="font-hand text-3xl font-bold text-slate-900">Yokai <em className="not-italic text-violet-600">AI</em></strong>
-            <small className="block font-hand text-xs text-slate-500">Your Document Assistant</small>
+            <strong className="yokai-brand-name">Yokai AI</strong>
+            <small className="block text-[11px] text-slate-500">Your Document Assistant</small>
           </div>
         </div>
-
-        <nav className="space-y-1.5">
-          {nav.map(([id, label]) => (
-            <button
-              key={id}
-              onClick={() => setPage(id)}
-              className={`nav w-full font-hand text-lg font-bold rounded-xl px-4 py-2.5 text-left border transition-all ${
-                page === id
-                  ? 'bg-violet-200/80 border-violet-400 text-violet-950 font-semibold'
-                  : 'border-transparent text-slate-600 hover:bg-white/50 hover:text-slate-900'
-              }`}
-            >
-              {label}
+        <button className="yokai-new-chat" onClick={onNewChat}><span>＋</span> New Chat <span className="new-chat-spark">✦</span></button>
+        <label className="conversation-search"><span>⌕</span><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Search conversations..." aria-label="Search conversations" /></label>
+        <div className="conversation-list">
+          <p className="conversation-group-label">Today</p>
+          {visibleConversations.slice(0, 8).map(item => (
+            <button className={`conversation-item ${item.id === sessionStorage.getItem('yokai.conversationId') ? 'conversation-active' : ''}`} key={item.id} onClick={() => onOpenConversation(item)}>
+              <span className="conversation-file-icon">▧</span><span className="conversation-title">{item.title || 'Untitled conversation'}</span>
+              {item.id === sessionStorage.getItem('yokai.conversationId') && <i />}
             </button>
+          ))}
+          {visibleConversations.length === 0 && <p className="conversation-empty">{search ? 'No matching conversations' : 'Your chats will appear here'}</p>}
+        </div>
+        <nav className="yokai-secondary-nav">
+          {nav.slice(1).map(([id, label]) => (
+            <button key={id} onClick={() => setPage(id)} className={page === id ? 'selected' : ''}><span>{label.split(' ')[0]}</span>{label.slice(label.indexOf(' ') + 1)}</button>
           ))}
         </nav>
       </div>
 
-      <div className="space-y-4">
-        <div className="rounded-2xl border border-amber-300/80 bg-amber-100/60 p-4 shadow-sm">
-          <p className="m-0 font-hand text-sm font-bold text-amber-900">Private workspace</p>
-          <small className="block font-hand text-sm text-slate-600">Documents and chats use your Supabase account.</small>
-        </div>
-
-        <button onClick={() => setPage('profile')} className="w-full flex items-center gap-3 border-t border-slate-200 pt-4 text-left">
-          <span className="avatar border border-slate-200">{initials}</span>
-          <span className="truncate">
-            <b className="block font-hand text-base font-bold text-slate-900 truncate">{displayName}</b>
-            <small className="font-hand text-xs text-slate-500 truncate block">{user?.email}</small>
-          </span>
+      <div className="mt-auto">
+        <button onClick={() => setPage('profile')} className="yokai-account">
+          <span className="yokai-account-avatar">{initials.slice(0, 1)}</span>
+          <span className="min-w-0 flex-1 truncate"><b>{displayName}</b><small>{user?.email}</small></span>
+          <span className="account-chevron">⌄</span>
         </button>
-
-        <button onClick={onLogout} className="w-full font-hand text-base font-bold text-red-600 hover:underline text-left pt-1">
-          ← Sign out
-        </button>
+        <button onClick={onLogout} className="yokai-signout">Sign out</button>
       </div>
     </aside>
   );
@@ -389,7 +398,9 @@ function Rail() {
   );
 }
 
-function Dashboard({ user }) {
+function Dashboard({ user, setPage }) {
+  const promptRef = useRef(null);
+  const submissionLock = useRef(false);
   const [documents, setDocuments] = useState([]);
   const [providers, setProviders] = useState([]);
   const [provider, setProvider] = useState('');
@@ -402,6 +413,12 @@ function Dashboard({ user }) {
   const [probing, setProbing] = useState(false);
   const [notice, setNotice] = useState('');
   const [noticeKind, setNoticeKind] = useState('info');
+  const [previewText, setPreviewText] = useState('');
+  const [rightTab, setRightTab] = useState('document');
+  const [darkMode, setDarkMode] = useState(false);
+  const [lastQuestion, setLastQuestion] = useState('');
+  const [retryQuestion, setRetryQuestion] = useState('');
+  const [mode, setMode] = useState('Document Mode');
 
   useEffect(() => {
     let active = true;
@@ -424,9 +441,22 @@ function Dashboard({ user }) {
       .select('id,filename,byte_size,created_at').order('created_at', { ascending: false }).limit(50);
     if (error) { setNotice(`Could not load your documents: ${error.message}`); setNoticeKind('error'); return; }
     setDocuments(data || []);
+    if (data?.length) setSelectedDocument(current => current || data[0].id);
   };
 
   useEffect(() => { loadDocuments(); }, [user?.id]);
+
+  useEffect(() => {
+    let active = true;
+    if (!selectedDocument || !supabase) { setPreviewText(''); return () => { active = false; }; }
+    supabase.from('documents').select('extracted_text').eq('id', selectedDocument).single()
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error) { setPreviewText(''); return; }
+        setPreviewText(data?.extracted_text || '');
+      }).catch(() => { if (active) setPreviewText(''); });
+    return () => { active = false; };
+  }, [selectedDocument]);
 
   useEffect(() => {
     const savedPrompt = sessionStorage.getItem('yokai.prompt');
@@ -479,8 +509,13 @@ function Dashboard({ user }) {
       const extractedText = await extractDocxText(file);
       const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-180);
       const path = `${user.id}/${crypto.randomUUID()}_${safeName}`;
-      const { error: uploadError } = await supabase.storage.from('documents').upload(path, file, {
-        contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', upsert: false,
+      // Browser File objects are uploaded as multipart FormData by Supabase Storage;
+      // in that path the part uses File.type, not the contentType upload option.
+      // Office-compatible apps can report application/wps-office.docx, so normalize
+      // the multipart part to the canonical DOCX MIME accepted by the private bucket.
+      const normalizedFile = new File([file], file.name, { type: DOCX_MIME, lastModified: file.lastModified });
+      const { error: uploadError } = await supabase.storage.from('documents').upload(path, normalizedFile, {
+        contentType: DOCX_MIME, upsert: false,
       });
       if (uploadError) throw new Error(`File storage failed: ${uploadError.message}`);
       const { data, error } = await supabase.from('documents').insert({
@@ -498,38 +533,57 @@ function Dashboard({ user }) {
   };
 
   const ask = async (question = prompt, replacePrompt = false) => {
-    if (!question.trim()) { setNotice('Enter an instruction or question first.'); setNoticeKind('error'); return; }
-    if (!provider) { setNotice('No AI provider is configured on the server.'); setNoticeKind('error'); return; }
-    const { data: { session } } = await supabase.auth.getSession();
-    if (!session) { setNotice('Your session expired. Sign in again.'); setNoticeKind('error'); return; }
-    setBusy(true); setNotice(''); setAnswer(''); setGeneratedDocument(null);
+    const submittedText = typeof question === 'string' ? question.trim() : '';
+    if (!submittedText) { setNotice('Enter an instruction or question first.'); setNoticeKind('error'); return; }
+    if (busy || submissionLock.current) return;
+    if (!provider) { setRetryQuestion(''); setNotice('No AI provider is configured on the server.'); setNoticeKind('error'); return; }
+    submissionLock.current = true;
+    setBusy(true); setNotice(''); setNoticeKind('info'); setAnswer(''); setGeneratedDocument(null);
+    setRetryQuestion(submittedText);
+    if (!replacePrompt) {
+      setLastQuestion(submittedText);
+    }
     try {
-      const editingInstruction = /^(?:(?:please|hey yokai)[, ]+|(?:can|could|would) you\s+(?:please\s+)?)(?:complete|fill|proofread|correct|fix|rewrite|improve|expand|edit|modify)\b/i.test(question.trim()) ||
-        /\b(?:complete the (?:whole |entire )?(?:document|file|assignment|report)|fill (?:in )?(?:all )?(?:missing|unanswered|empty)|correct (?:the )?grammar|proofread (?:the )?(?:document|file)|rewrite (?:the )?(?:introduction|conclusion|document)|complete (?:the )?(?:introduction|conclusion|section)|improve (?:the )?(?:document|report)|expand (?:the )?(?:paragraph|section))\b/i.test(question);
-      if (selectedDocument && editingInstruction && !replacePrompt) {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) throw new Error('Your session expired. Sign in again.');
+      if (!replacePrompt) setPrompt(current => current === question ? '' : current);
+      const editingInstruction = /\b(?:replace|change|update|rename|remove|delete|add|insert|fill|complete|correct|fix|rewrite|proofread|edit|modify|expand|shorten|put|instead of)\b/i.test(submittedText);
+      if (mode === 'Document Mode' && selectedDocument && editingInstruction && !replacePrompt) {
         const response = await fetch('/api/document-edit', {
           method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
-          body: JSON.stringify({ documentId: selectedDocument, instruction: question, provider }),
+          body: JSON.stringify({ documentId: selectedDocument, instruction: submittedText, provider, conversationId: conversationId || undefined }),
         });
         const data = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(data.error || 'Document editing failed.');
-        const { data: savedDocument, error: savedDocumentError } = await supabase.from('documents')
-          .select('storage_path').eq('id', data.document.id).single();
-        if (savedDocumentError) throw new Error('The completed file was saved, but its download link could not be prepared.');
+        if (!response.ok) {
+          const error = new Error(data.error || 'Document editing failed.');
+          error.needsFollowup = Boolean(data.clarification || data.unsupported);
+          error.conversationId = data.conversationId;
+          error.followupKind = data.clarification ? 'clarification' : 'unsupported';
+          throw error;
+        }
+        setConversationId(data.conversationId || conversationId);
         const { data: signed, error: signedError } = await supabase.storage.from('documents')
-          .createSignedUrl(savedDocument.storage_path, 300, { download: data.document.filename });
-        if (signedError) throw new Error('The completed file was saved, but its secure download link could not be created.');
-        setDocuments(current => [data.document, ...current]);
-        setGeneratedDocument({ url: signed.signedUrl, filename: data.document.filename });
-        setAnswer(`Applied ${data.editCount} text change${data.editCount === 1 ? '' : 's'} to a new copy of ${data.document.filename}. Your original document was kept unchanged.`);
+          .createSignedUrl(data.document.storage_path, 300, { download: data.document.filename });
+        setDocuments(current => [data.document, ...current.filter(item => item.id !== data.document.id)]);
+        setSelectedDocument(data.document.id);
+        setRightTab('document');
+        setAnswer(data.message || `Your document was successfully updated. Original: ${selectedDoc?.filename || 'uploaded document'}. Modified: ${data.document.filename}. ${data.editCount} modification${data.editCount === 1 ? '' : 's'} applied.`);
         const usedProvider = providers.find(item => item.id === data.provider)?.label || data.provider;
         const fallbackNote = data.fallbacks?.length ? ` · fallback after ${data.fallbacks.map(item => providers.find(providerItem => providerItem.id === item.provider)?.label || item.provider).join(', ')}` : '';
-        setNotice(`Completed with ${usedProvider} (${data.model})${fallbackNote}.`); setNoticeKind('success');
+        if (signedError || !signed?.signedUrl) {
+          setGeneratedDocument(null);
+          setNotice(`Document updated and saved, but the download link could not be prepared. Open My Documents to download ${data.document.filename}.`);
+          setNoticeKind('info');
+        } else {
+          setGeneratedDocument({ url: signed.signedUrl, filename: data.document.filename });
+          setNotice(`Completed with ${usedProvider} (${data.model})${fallbackNote}.`); setNoticeKind('success');
+        }
+        setRetryQuestion('');
         return;
       }
       const response = await fetch('/api/chat', {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
-        body: JSON.stringify({ message: question, conversationId: conversationId || undefined, documentId: selectedDocument || undefined, provider, stream: true }),
+        body: JSON.stringify({ message: submittedText, conversationId: conversationId || undefined, documentId: selectedDocument || undefined, provider, stream: true }),
       });
       if (!response.ok) {
         const data = await response.json().catch(() => ({}));
@@ -573,57 +627,113 @@ function Dashboard({ user }) {
       if (replacePrompt) setPrompt(streamedAnswer);
       const fallbackNote = completion.fallbacks?.length ? ` · fallback after ${completion.fallbacks.map(item => providers.find(providerItem => providerItem.id === item.provider)?.label || item.provider).join(', ')}` : '';
       setNotice(`Answered with ${providers.find(item => item.id === completion.provider)?.label || completion.provider} (${completion.model})${fallbackNote}.`); setNoticeKind('success');
+      setRetryQuestion('');
     } catch (error) {
-      setNotice(error.message || 'AI request failed. No answer was generated.'); setNoticeKind('error');
-    } finally { setBusy(false); }
+      if (error.needsFollowup) {
+        if (error.conversationId) setConversationId(error.conversationId);
+        setAnswer(error.message);
+        setNotice(error.followupKind === 'clarification' ? 'Please provide the missing detail, then send a new instruction. No document changes were made.' : 'This request is not supported yet. The original document is unchanged.');
+        setNoticeKind('info');
+        setRetryQuestion('');
+      } else {
+        setNotice(error.message || 'AI request failed. No answer was generated.'); setNoticeKind('error');
+      }
+      if (!replacePrompt && !error.needsFollowup) {
+        setPrompt(current => restorePromptAfterFailure(current, submittedText));
+      }
+    } finally {
+      setBusy(false);
+      submissionLock.current = false;
+    }
   };
 
   const displayName = user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'there';
+  const selectedDoc = documents.find(document => document.id === selectedDocument);
+  const startAction = (text, tab = 'document') => {
+    if (tab === 'document' && documents.length && !selectedDocument) setSelectedDocument(documents[0].id);
+    setRightTab(tab);
+    if (text) setPrompt(text);
+    if (text === 'Ask Yokai anything about your document.') promptRef.current?.focus();
+  };
+  const previewParagraphs = previewText.split(/\n+/).map(line => line.trim()).filter(Boolean).slice(0, 15);
   return (
-    <>
-      <header className="dashboard-hero mb-6 glass p-6 rounded-3xl">
-        <div><p className="eyebrow font-hand text-base text-violet-600 font-bold">COZY WORKSPACE</p>
-          <h1 className="font-hand text-5xl font-normal text-slate-900 max-md:text-4xl">Hello, {displayName}! 👋</h1>
-          <p className="font-hand text-xl text-slate-600">Ask questions grounded in your uploaded documents. ♡</p></div>
-        <span className="prompt-chip font-hand text-sm font-bold">{documents.length} saved document{documents.length === 1 ? '' : 's'}</span>
-      </header>
-      <div className="dashboard-grid"><section className="space-y-5">
-        <Glass className="p-8 max-md:p-5 rounded-3xl flex items-center gap-6 max-md:flex-col">
-          <div className="upload-art"><span>DOCX</span><div>↑</div></div><div className="min-w-0 flex-1">
-            <h2 className="font-hand text-4xl font-normal text-slate-900">Add a document ✨</h2>
-            <p className="max-w-2xl font-hand text-lg leading-relaxed text-slate-600 mt-1">Store a private copy and extract its text for grounded AI answers.</p>
-            <div className="mt-4 flex flex-wrap items-center gap-3"><label className="primary inline-block cursor-pointer rounded-xl px-5 py-2.5 font-hand text-base font-bold text-white shadow-md">
-              {busy ? 'Working…' : 'Choose DOCX'}<input type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={uploadDocument} disabled={busy} className="hidden" />
-            </label><small className="font-hand text-sm text-slate-500">Maximum file size: 50 MB</small></div>
+    <div className={`yokai-workspace ${darkMode ? 'yokai-dark' : ''}`}>
+      <section className="yokai-center-pane">
+        <header className="yokai-toolbar">
+          <label className="model-select"><span>✧</span><select aria-label="AI model" value={provider} onChange={event => setProvider(event.target.value)}>
+            {providers.length ? providers.map(item => <option key={item.id} value={item.id}>{item.label}: {item.model}</option>) : <option value="">No configured models</option>}
+          </select><span>⌄</span></label>
+          <div className="toolbar-right"><span className="online-status"><i /> Online</span><button aria-label="Toggle dark theme" title="Toggle theme" onClick={() => setDarkMode(value => !value)}>☼</button><button aria-label="Toggle fullscreen" title="Fullscreen" onClick={() => document.documentElement.requestFullscreen?.().catch(() => {})}>⛶</button></div>
+        </header>
+        <main className="yokai-chat-area">
+          <section className="yokai-greeting">
+            <div className="yokai-greeting-copy"><h1>Hello, {displayName}!</h1><p>What would you like to work on today? <span>♡</span></p></div>
+            <div className="yokai-cloud-art"><img src="/cat-mascot.png" alt="Yokai cat mascot" /></div>
+          </section>
+          <div className="yokai-action-row">
+            <button className="action-primary" onClick={() => startAction('Complete this document while preserving its existing content and formatting.')}>▤ <span>Complete a<br />Document</span></button>
+            <button onClick={() => startAction('Analyze this document. Identify its purpose, key information, and anything incomplete.')}>⌕ <span>Analyze a<br />Document</span></button>
+            <button onClick={() => startAction('Ask Yokai anything about your document.')}>▢ <span>Ask Yokai AI</span></button>
+            <button onClick={() => setRightTab('sandbox')}>›_ <span>Open Sandbox</span></button>
+            <button onClick={() => startAction('Generate polished content based on the selected document and the details I provide.')}>✦ <span>Generate<br />Content</span></button>
           </div>
-        </Glass>
-        <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_280px]"><div>
-          <label className="section-label font-hand text-xl font-bold" htmlFor="yokai-prompt">What should Yokai AI do?</label>
-          <Glass className="p-4 rounded-2xl"><textarea id="yokai-prompt" value={prompt} onChange={event => setPrompt(event.target.value)} maxLength={12000}
-            className="h-32 w-full resize-none bg-transparent font-hand text-lg text-slate-900 outline-none placeholder:text-slate-400" placeholder="Ask a question or give Yokai an instruction…" />
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 pt-3">
-              <button disabled={busy || !prompt.trim()} onClick={() => ask(`Rewrite this as a clear, specific instruction while preserving its intent. Return only the improved instruction:\n\n${prompt}`, true)} className="font-hand text-base font-bold text-violet-600 hover:underline disabled:opacity-50">✧ Enhance with AI</button>
-              <select aria-label="AI provider" value={provider} onChange={event => setProvider(event.target.value)} className="max-w-full rounded-lg border border-violet-200 bg-white/80 px-2 py-1 font-hand text-sm text-slate-700">
-                {providers.length ? providers.map(item => <option key={item.id} value={item.id}>{item.label} · {item.model}</option>) : <option value="">No configured models</option>}
-              </select>
-              <button type="button" disabled={probing || !provider} onClick={checkProvider} className="rounded-lg border border-violet-300 bg-white px-3 py-1 font-hand text-sm font-bold text-violet-700 disabled:opacity-50">{probing ? 'Checking…' : 'Check model'}</button>
+          {notice && !busy && !answer && <div className={`workspace-notice yokai-inline-notice ${noticeKind}`} role={noticeKind === 'error' ? 'alert' : 'status'}>{notice}{noticeKind === 'error' && retryQuestion && <button type="button" onClick={() => ask(retryQuestion)}>Retry</button>}</div>}
+          <div className="yokai-conversation">
+            {lastQuestion && <div className="yokai-user-message"><span className="yokai-user-dot">A</span><div>{lastQuestion}</div></div>}
+            {!answer && !busy && !lastQuestion && (
+              <div className="yokai-empty-chat">
+                <span className="empty-cat-mark"><img src="/cat-mascot.png" alt="" /></span>
+                <div><b>{selectedDoc ? `I've received ${selectedDoc.filename}.` : 'Ready when you are.'}</b><p>{selectedDoc ? 'I can answer questions or create a separate completed copy.' : 'Upload a DOCX or ask a question to start working with Yokai.'}</p></div>
+              </div>
+            )}
+            {(busy || answer) && <article className="yokai-assistant-message">
+              <span className="assistant-avatar"><img src="/cat-mascot.png" alt="" /></span>
+              <div className="assistant-message-body">
+                <p>{answer || 'I’m working on your request…'}</p>
+                {busy && <span className="processing-pill"><i /> Processing with AI…</span>}
+                {notice && <div className={`workspace-notice ${noticeKind}`} role={noticeKind === 'error' ? 'alert' : 'status'}>{notice}{noticeKind === 'error' && retryQuestion && <button type="button" className="workspace-retry" onClick={() => ask(retryQuestion)}>Retry</button>}</div>}
+                {generatedDocument && <a className="inline-download" href={generatedDocument.url} download={generatedDocument.filename}>↓ Download completed document</a>}
+                {answer && <div className="assistant-message-actions"><button onClick={() => setAnswer('')}>⌄ View Details</button><button onClick={() => { setAnswer(''); setLastQuestion(''); }}>Clear</button></div>}
+              </div>
+            </article>}
+          </div>
+          <form className="yokai-composer" onSubmit={event => { event.preventDefault(); ask(); }}>
+            <textarea ref={promptRef} id="yokai-prompt" value={prompt} onChange={event => setPrompt(event.target.value)} onKeyDown={event => { if (shouldSubmitOnEnter({ key: event.key, shiftKey: event.shiftKey, isComposing: event.nativeEvent.isComposing })) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} maxLength={12000} placeholder="Ask Yokai anything or upload a document..." aria-label="Message Yokai" />
+            <div className="composer-controls">
+              <div className="composer-tools">
+                <label className="composer-icon" title="Upload a DOCX">♧<input type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={uploadDocument} disabled={busy} /></label>
+                <button type="button" className="composer-icon" title="Choose a document" onClick={() => setRightTab('document')}>▤</button>
+                <button type="button" className="composer-icon" title="Enhance prompt" disabled={busy || !prompt.trim()} onClick={() => ask(`Rewrite this as a clear, specific instruction while preserving its intent. Return only the improved instruction:\n\n${prompt}`, true)}>‹/›</button>
+                <select className="mode-select" aria-label="Prompt mode" value={mode} onChange={event => setMode(event.target.value)}><option>Document Mode</option><option>General Chat</option><option>Writing Mode</option></select>
+              </div>
+              <div className="composer-send-tools"><button type="button" title="Check selected model" aria-label="Check selected model" onClick={checkProvider} disabled={probing || !provider}>✣</button><button type="submit" aria-label="Send message" disabled={busy || !prompt.trim()}>➤</button></div>
             </div>
-          </Glass>
-          {documents.length > 0 && <label className="mt-3 flex items-center gap-2 font-hand text-base text-slate-700">Use document:
-            <select value={selectedDocument} onChange={event => setSelectedDocument(event.target.value)} className="min-w-0 rounded-lg border border-violet-200 bg-white/80 px-2 py-1">
-              <option value="">No document context</option>{documents.map(doc => <option key={doc.id} value={doc.id}>{doc.filename}</option>)}
-            </select></label>}
-        </div><div><label className="section-label font-hand text-xl font-bold">Quick prompts</label><Glass className="p-4 rounded-2xl"><div className="grid gap-2">
-          {['Summarize the selected document', 'Explain its key concepts', 'List missing or unclear sections'].map(text => <button className="quick-prompt font-hand text-sm font-bold" key={text} onClick={() => setPrompt(text)}>{text}</button>)}
-        </div></Glass></div></div>
-        <Glass className="p-5 rounded-2xl flex items-center justify-between gap-4 max-md:flex-col max-md:items-start"><div>
-          <b className="font-hand text-3xl font-normal text-slate-900">Ask your selected model</b><small className="block font-hand text-base text-slate-500">Answers are saved with your account. Provider failures return errors, never sample text.</small></div>
-          <Button disabled={busy} onClick={() => ask()}>{busy ? 'Working…' : 'Ask Yokai →'}</Button>
-        </Glass>
-        {notice && <Glass role={noticeKind === 'error' ? 'alert' : 'status'} className={`p-3 font-hand text-base font-bold text-center rounded-xl ${noticeKind === 'error' ? 'text-rose-700' : 'text-violet-700'}`}>{notice}</Glass>}
-        {answer && <Glass className="p-5 rounded-2xl"><h2 className="font-hand text-2xl font-bold text-slate-900">Yokai’s answer</h2><p className="mt-2 whitespace-pre-wrap font-hand text-lg leading-relaxed text-slate-800">{answer}</p>{generatedDocument && <a href={generatedDocument.url} download={generatedDocument.filename} className="primary mt-4 inline-block rounded-xl px-5 py-2.5 font-hand text-base font-bold text-white shadow-md">Download completed DOCX</a>}</Glass>}
-      </section><Rail /></div>
-    </>
+          </form>
+        </main>
+      </section>
+      <aside className="yokai-right-pane">
+        <div className="right-panel-card">
+          <nav className="right-tabs" aria-label="Workspace panels">
+            <button className={rightTab === 'document' ? 'active' : ''} onClick={() => setRightTab('document')}>▤ <span>Document Preview</span></button>
+            <button className={rightTab === 'sandbox' ? 'active' : ''} onClick={() => setRightTab('sandbox')}>›_ <span>Sandbox</span></button>
+            <button className={rightTab === 'history' ? 'active' : ''} onClick={() => setRightTab('history')}>◷ <span>History</span></button>
+          </nav>
+          {rightTab === 'document' && <>
+            <div className="document-preview-heading">
+              {selectedDoc ? <><span className="word-icon">W</span><span className="preview-file-name"><select aria-label="Select a document to preview" value={selectedDocument} onChange={event => setSelectedDocument(event.target.value)}>{documents.map(doc => <option key={doc.id} value={doc.id}>{doc.filename}</option>)}</select><small>{(selectedDoc.byte_size / 1024).toFixed(0)} KB · DOCX</small></span></> : <><span className="word-icon">W</span><span className="preview-file-name"><b>No document selected</b><small>Upload a DOCX to preview it</small></span></>}
+              {generatedDocument && <a href={generatedDocument.url} download={generatedDocument.filename} className="preview-download">↓ Download</a>}
+            </div>
+            <div className="document-preview-scroll"><article className="document-paper">
+              {selectedDoc ? <><h2>{selectedDoc.filename.replace(/\.docx$/i, '').replace(/[_-]+/g, ' ')}</h2><div className="paper-rule" />{previewParagraphs.length ? previewParagraphs.map((line, index) => <p key={`${index}-${line.slice(0, 12)}`}>{line}</p>) : <p className="preview-empty">Text preview is not available for this document.</p>}</> : <div className="preview-empty-state"><span>▤</span><b>Your document preview</b><p>Upload a DOCX and its extracted text will appear here.</p><label className="preview-upload">Choose DOCX<input type="file" accept=".docx" onChange={uploadDocument} disabled={busy} /></label></div>}
+            </article></div>
+            <div className="preview-actions"><button onClick={() => startAction('Compare the document’s sections and point out missing information.')}>◫ Compare</button><button onClick={() => startAction('Complete this document while preserving existing content and formatting.')}>⟳ Replace</button>{generatedDocument && <a href={generatedDocument.url} download={generatedDocument.filename}>↓ Download</a>}</div>
+          </>}
+          {rightTab === 'sandbox' && <div className="sandbox-unavailable"><span className="sandbox-status-dot" /><h3>Sandbox runtime unavailable</h3><p>This project does not have an isolated execution service configured. Commands are disabled until that runtime is installed and secured.</p><button onClick={() => setPage('settings')}>View setup details</button></div>}
+          {rightTab === 'history' && <div className="history-panel"><h3>Recent conversations</h3>{answer ? <div className="history-current"><b>{lastQuestion || 'Current conversation'}</b><small>Current session</small><p>{answer.slice(0, 160)}</p></div> : <p>Saved conversations appear in the sidebar.</p>}<button onClick={() => setPage('jobs')}>Open full history</button></div>}
+        </div>
+        <div className="sandbox-terminal-card"><div className="sandbox-terminal-heading"><span><i /> Yokai Sandbox Terminal</span><button onClick={() => setRightTab('sandbox')}>↗</button></div><div className="sandbox-terminal-body"><p>Terminal execution is disabled</p><small>Connect a secured sandbox runtime to enable commands.</small></div></div>
+      </aside>
+    </div>
   );
 }
 
@@ -789,6 +899,7 @@ function App() {
   const [view, setView] = useState('landing');
   const [auth, setAuth] = useState('signin');
   const [page, setPage] = useState('dashboard');
+  const [dashboardKey, setDashboardKey] = useState(0);
   const [session, setSession] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
 
@@ -802,6 +913,22 @@ function App() {
   const pageGo = next => {
     history.pushState({ view: 'app', page: next }, '', `#app/${next}`);
     setPage(next);
+  };
+
+  const newChat = () => {
+    sessionStorage.removeItem('yokai.prompt');
+    sessionStorage.removeItem('yokai.conversationId');
+    sessionStorage.removeItem('yokai.documentId');
+    setDashboardKey(value => value + 1);
+    pageGo('dashboard');
+  };
+
+  const openConversation = item => {
+    sessionStorage.setItem('yokai.conversationId', item.id);
+    if (item.document_id) sessionStorage.setItem('yokai.documentId', item.document_id);
+    else sessionStorage.removeItem('yokai.documentId');
+    setDashboardKey(value => value + 1);
+    pageGo('dashboard');
   };
 
   useEffect(() => {
@@ -883,19 +1010,15 @@ function App() {
   if (!session) return null;
 
   return (
-    <div className="app-shell grid min-h-screen w-full grid-cols-[270px_minmax(0,1fr)] gap-6 p-4 max-lg:grid-cols-[230px_minmax(0,1fr)] max-md:block max-md:p-3">
-      <Sidebar page={page} setPage={pageGo} onLogout={logout} user={session?.user} />
-      <main className="min-w-0 px-2 pb-8 pt-1">
-        <button onClick={() => history.back()} className="mb-4 rounded-xl border border-slate-300 bg-white/60 px-3 py-1 font-hand text-base font-bold text-violet-700">
-          ← Back
-        </button>
+    <div className={`app-shell ${page === 'dashboard' ? 'app-shell-dashboard' : ''}`}>
+      <Sidebar page={page} setPage={pageGo} onLogout={logout} user={session?.user} onNewChat={newChat} onOpenConversation={openConversation} />
+      <main className={`app-main ${page === 'dashboard' ? 'app-main-dashboard' : ''}`}>
         {page === 'dashboard' ? (
-        <Dashboard setPage={pageGo} user={session?.user} />
-        ) : ['processing', 'completed', 'preview'].includes(page) ? (
-          <Special page={page} setPage={pageGo} />
-        ) : (
-          <Collection page={page} user={session?.user} setPage={pageGo} />
-        )}
+          <Dashboard key={dashboardKey} setPage={pageGo} user={session?.user} />
+        ) : <>
+          <button onClick={() => history.back()} className="mb-4 rounded-xl border border-slate-300 bg-white/60 px-3 py-1 font-hand text-base font-bold text-violet-700">← Back</button>
+          {['processing', 'completed', 'preview'].includes(page) ? <Special page={page} setPage={pageGo} /> : <Collection page={page} user={session?.user} setPage={pageGo} />}
+        </>}
       </main>
     </div>
   );
