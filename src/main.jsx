@@ -383,7 +383,7 @@ function Rail() {
 
       <Glass className="p-5 rounded-2xl">
         <h3 className="section-heading font-hand text-2xl font-bold">Current scope</h3>
-        <p className="font-hand text-base leading-relaxed text-slate-700">Yokai can extract DOCX text and answer questions about it. Editing and exporting a formatting-preserved DOCX is not implemented yet.</p>
+        <p className="font-hand text-base leading-relaxed text-slate-700">Yokai can answer questions and create a separate completed DOCX by changing paragraph text. Original images, tables, headers, footers, and other package parts stay in the copied file; edited text follows the paragraph’s first run style. Editing is limited to documents under 18,000 characters.</p>
       </Glass>
     </div>
   );
@@ -396,6 +396,7 @@ function Dashboard({ user }) {
   const [selectedDocument, setSelectedDocument] = useState('');
   const [prompt, setPrompt] = useState('');
   const [answer, setAnswer] = useState('');
+  const [generatedDocument, setGeneratedDocument] = useState(null);
   const [conversationId, setConversationId] = useState('');
   const [busy, setBusy] = useState(false);
   const [probing, setProbing] = useState(false);
@@ -501,8 +502,31 @@ function Dashboard({ user }) {
     if (!provider) { setNotice('No AI provider is configured on the server.'); setNoticeKind('error'); return; }
     const { data: { session } } = await supabase.auth.getSession();
     if (!session) { setNotice('Your session expired. Sign in again.'); setNoticeKind('error'); return; }
-    setBusy(true); setNotice(''); setAnswer('');
+    setBusy(true); setNotice(''); setAnswer(''); setGeneratedDocument(null);
     try {
+      const editingInstruction = /^(?:(?:please|hey yokai)[, ]+|(?:can|could|would) you\s+(?:please\s+)?)(?:complete|fill|proofread|correct|fix|rewrite|improve|expand|edit|modify)\b/i.test(question.trim()) ||
+        /\b(?:complete the (?:whole |entire )?(?:document|file|assignment|report)|fill (?:in )?(?:all )?(?:missing|unanswered|empty)|correct (?:the )?grammar|proofread (?:the )?(?:document|file)|rewrite (?:the )?(?:introduction|conclusion|document)|complete (?:the )?(?:introduction|conclusion|section)|improve (?:the )?(?:document|report)|expand (?:the )?(?:paragraph|section))\b/i.test(question);
+      if (selectedDocument && editingInstruction && !replacePrompt) {
+        const response = await fetch('/api/document-edit', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+          body: JSON.stringify({ documentId: selectedDocument, instruction: question, provider }),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'Document editing failed.');
+        const { data: savedDocument, error: savedDocumentError } = await supabase.from('documents')
+          .select('storage_path').eq('id', data.document.id).single();
+        if (savedDocumentError) throw new Error('The completed file was saved, but its download link could not be prepared.');
+        const { data: signed, error: signedError } = await supabase.storage.from('documents')
+          .createSignedUrl(savedDocument.storage_path, 300, { download: data.document.filename });
+        if (signedError) throw new Error('The completed file was saved, but its secure download link could not be created.');
+        setDocuments(current => [data.document, ...current]);
+        setGeneratedDocument({ url: signed.signedUrl, filename: data.document.filename });
+        setAnswer(`Applied ${data.editCount} text change${data.editCount === 1 ? '' : 's'} to a new copy of ${data.document.filename}. Your original document was kept unchanged.`);
+        const usedProvider = providers.find(item => item.id === data.provider)?.label || data.provider;
+        const fallbackNote = data.fallbacks?.length ? ` · fallback after ${data.fallbacks.map(item => providers.find(providerItem => providerItem.id === item.provider)?.label || item.provider).join(', ')}` : '';
+        setNotice(`Completed with ${usedProvider} (${data.model})${fallbackNote}.`); setNoticeKind('success');
+        return;
+      }
       const response = await fetch('/api/chat', {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
         body: JSON.stringify({ message: question, conversationId: conversationId || undefined, documentId: selectedDocument || undefined, provider, stream: true }),
@@ -547,7 +571,8 @@ function Dashboard({ user }) {
       if (streamError) throw streamError;
       if (!completion) throw new Error('The AI response stream ended before completion.');
       if (replacePrompt) setPrompt(streamedAnswer);
-      setNotice(`Answered with ${providers.find(item => item.id === completion.provider)?.label || completion.provider} (${completion.model}).`); setNoticeKind('success');
+      const fallbackNote = completion.fallbacks?.length ? ` · fallback after ${completion.fallbacks.map(item => providers.find(providerItem => providerItem.id === item.provider)?.label || item.provider).join(', ')}` : '';
+      setNotice(`Answered with ${providers.find(item => item.id === completion.provider)?.label || completion.provider} (${completion.model})${fallbackNote}.`); setNoticeKind('success');
     } catch (error) {
       setNotice(error.message || 'AI request failed. No answer was generated.'); setNoticeKind('error');
     } finally { setBusy(false); }
@@ -596,14 +621,14 @@ function Dashboard({ user }) {
           <Button disabled={busy} onClick={() => ask()}>{busy ? 'Working…' : 'Ask Yokai →'}</Button>
         </Glass>
         {notice && <Glass role={noticeKind === 'error' ? 'alert' : 'status'} className={`p-3 font-hand text-base font-bold text-center rounded-xl ${noticeKind === 'error' ? 'text-rose-700' : 'text-violet-700'}`}>{notice}</Glass>}
-        {answer && <Glass className="p-5 rounded-2xl"><h2 className="font-hand text-2xl font-bold text-slate-900">Yokai’s answer</h2><p className="mt-2 whitespace-pre-wrap font-hand text-lg leading-relaxed text-slate-800">{answer}</p></Glass>}
+        {answer && <Glass className="p-5 rounded-2xl"><h2 className="font-hand text-2xl font-bold text-slate-900">Yokai’s answer</h2><p className="mt-2 whitespace-pre-wrap font-hand text-lg leading-relaxed text-slate-800">{answer}</p>{generatedDocument && <a href={generatedDocument.url} download={generatedDocument.filename} className="primary mt-4 inline-block rounded-xl px-5 py-2.5 font-hand text-base font-bold text-white shadow-md">Download completed DOCX</a>}</Glass>}
       </section><Rail /></div>
     </>
   );
 }
 
 function Special({ setPage }) {
-  return <Glass className="mx-auto max-w-3xl p-8 text-center rounded-3xl"><h1 className="font-hand text-4xl font-bold text-slate-900">DOCX editing is not available yet</h1><p className="mt-3 font-hand text-xl text-slate-600">This version stores documents and answers questions about their text. It does not generate or download edited Word files.</p><Button className="mt-5" onClick={() => setPage('dashboard')}>Back to the assistant</Button></Glass>;
+  return <Glass className="mx-auto max-w-3xl p-8 text-center rounded-3xl"><h1 className="font-hand text-4xl font-bold text-slate-900">Your document copy is ready</h1><p className="mt-3 font-hand text-xl text-slate-600">Open My Documents to download the completed DOCX. The original upload remains available there too.</p><Button className="mt-5" onClick={() => setPage('documents')}>Open My Documents</Button></Glass>;
 }
 
 function Collection({ page, user, setPage }) {
@@ -614,6 +639,7 @@ function Collection({ page, user, setPage }) {
   const [itemTitle, setItemTitle] = useState('');
   const [itemInstruction, setItemInstruction] = useState('');
   const [saving, setSaving] = useState(false);
+  const [downloading, setDownloading] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -621,7 +647,7 @@ function Collection({ page, user, setPage }) {
     const load = async () => {
       if (!supabase || !user) return;
       if (page === 'documents') {
-        const { data, error: queryError } = await supabase.from('documents').select('id,filename,byte_size,created_at').order('created_at', { ascending: false });
+        const { data, error: queryError } = await supabase.from('documents').select('id,filename,byte_size,created_at,storage_path,generated_from').order('created_at', { ascending: false });
         if (active) { setDocuments(data || []); setError(queryError?.message || ''); }
       }
       if (page === 'jobs') {
@@ -640,6 +666,23 @@ function Collection({ page, user, setPage }) {
     return () => { active = false; };
   }, [page, user?.id]);
 
+  const downloadDocument = async doc => {
+    setDownloading(doc.id); setError('');
+    try {
+      const { data, error: signedError } = await supabase.storage.from('documents').createSignedUrl(doc.storage_path, 300, { download: doc.filename });
+      if (signedError) throw signedError;
+      const anchor = document.createElement('a');
+      anchor.href = data.signedUrl;
+      anchor.download = doc.filename;
+      anchor.rel = 'noopener';
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+    } catch (downloadError) {
+      setError(downloadError.message || 'Could not create a secure download link.');
+    } finally { setDownloading(''); }
+  };
+
   if (page === 'documents') return (
     <Page title={title}>
       <div className="workspace-grid"><section>
@@ -649,7 +692,9 @@ function Collection({ page, user, setPage }) {
           <b className="grid h-10 w-9 place-items-center rounded-lg bg-blue-600 text-white font-bold shadow-sm">W</b>
           <h3 className="mt-4 truncate font-hand text-lg font-bold text-slate-900">{doc.filename}</h3>
           <p className="mt-1 font-hand text-sm text-slate-500">{(doc.byte_size / 1024 / 1024).toFixed(2)} MB · {new Date(doc.created_at).toLocaleDateString()}</p>
+          {doc.generated_from && <p className="mt-1 font-hand text-sm font-bold text-violet-700">Completed copy · original preserved</p>}
           <button onClick={() => { sessionStorage.setItem('yokai.documentId', doc.id); setPage('dashboard'); }} className="mt-4 font-hand text-sm font-bold text-violet-600 hover:underline">Ask Yokai about this →</button>
+          {doc.generated_from && <button disabled={downloading === doc.id} onClick={() => downloadDocument(doc)} className="ml-4 font-hand text-sm font-bold text-violet-600 hover:underline disabled:opacity-50">{downloading === doc.id ? 'Preparing…' : 'Download completed DOCX'}</button>}
         </Glass>)}</div>
       </section><AsidePanel title="Private storage" items={[`${documents.length} saved document${documents.length === 1 ? '' : 's'}`, 'DOCX only · 50 MB max']} /></div>
     </Page>

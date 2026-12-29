@@ -1,4 +1,9 @@
 {
+  "functions": {
+    "api/chat.js": { "maxDuration": 300 },
+    "api/document-edit.js": { "maxDuration": 240 },
+    "api/models.js": { "maxDuration": 30 }
+  },
   "rewrites": [
     { "source": "/(.*)", "destination": "/index.html" }
   ]

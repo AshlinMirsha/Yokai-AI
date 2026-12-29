@@ -63,3 +63,18 @@ test('rejects oversized DOCX text parts before decompression', async () => {
   const file = archive('word/document.xml', '<w:document />', 26 * 1024 * 1024);
   await assert.rejects(extractDocxText(file), /unusually large/);
 });
+
+test('rejects extracted text above the storage limit instead of silently truncating it', async () => {
+  const previousParser = globalThis.DOMParser;
+  const previousWindow = globalThis.window;
+  globalThis.DOMParser = TestParser;
+  globalThis.window = globalThis;
+  try {
+    const text = 'x'.repeat(1_000_001);
+    const file = archive('word/document.xml', `<w:document><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:document>`);
+    await assert.rejects(extractDocxText(file), /Split it into smaller documents/);
+  } finally {
+    if (previousParser === undefined) delete globalThis.DOMParser; else globalThis.DOMParser = previousParser;
+    if (previousWindow === undefined) delete globalThis.window; else globalThis.window = previousWindow;
+  }
+});

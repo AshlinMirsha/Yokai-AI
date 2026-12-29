@@ -1,8 +1,8 @@
 # Yokai AI
 
-Yokai AI is a React document assistant. Signed-in users can privately upload DOCX files, extract their text, ask questions grounded in a selected document, and save chat history. AI requests go through server-side Vercel API functions and can use Gemini, Groq, OpenRouter, NVIDIA NIM, or Hugging Face with provider fallback.
+Yokai AI is a React document assistant. Signed-in users can privately upload DOCX files, ask questions grounded in a selected document, request paragraph text edits, and download a separate generated DOCX copy. The source upload stays unchanged. AI requests go through server-side Vercel API functions and can use Gemini, Groq, OpenRouter, NVIDIA NIM, or Hugging Face with provider fallback.
 
-The current app does **not** edit or export a formatting-preserved DOCX. The FastAPI pipeline described in the old architecture documents was not present in this repository; those claims have been removed from the setup instructions.
+DOCX editing currently supports documents with up to 18,000 characters of paragraph text. It changes paragraph text and retains the original DOCX package parts; text in an edited paragraph uses the first existing text run’s formatting. Chat rejects document context above 30,000 characters, and upload extraction rejects text above 1,000,000 characters rather than silently truncating either limit. The FastAPI pipeline described in old architecture documents was not present in this repository.
 
 ## Local setup
 
@@ -47,6 +47,7 @@ On Vercel, add the two `VITE_SUPABASE_*` variables for the frontend build, then 
 - `GET /api/models` returns configured provider names and model identifiers. It does not expose credentials.
 - `POST /api/models` authenticates the user and sends a small live request to verify that a selected provider/model returns text.
 - `POST /api/chat` authenticates the Supabase session, enforces a database-backed rate limit, optionally loads a user-owned document’s extracted text, calls the selected provider with fallback, and saves the conversation and messages under RLS.
+- `POST /api/document-edit` authenticates and rate-limits the request, loads the owner’s original private DOCX, requests strictly validated paragraph edits, and stores a new generated DOCX plus metadata. It never overwrites the original.
 - `GET /api/conversations` returns the signed-in user’s saved conversation history.
 
 Provider failures return errors and fallback details. The API does not fabricate an answer when all providers fail.
@@ -56,6 +57,7 @@ Provider failures return errors and fallback details. The API does not fabricate
 ```bash
 npm test
 npm run test:integration # requires local Supabase running
+npm run test:live-document-edit # requires local Supabase and Gemini credentials in ignored .env
 npm run build
 ```
 

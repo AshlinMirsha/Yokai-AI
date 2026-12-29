@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 
 function localApi() {
   const routes = new Map([
-    ['/models', 'models'], ['/chat', 'chat'], ['/conversations', 'conversations'],
+    ['/models', 'models'], ['/chat', 'chat'], ['/conversations', 'conversations'], ['/document-edit', 'document-edit'],
   ]);
   return {
     name: 'yokai-local-api',

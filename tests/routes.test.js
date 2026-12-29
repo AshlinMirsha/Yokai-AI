@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import models from '../api/models.js';
 import chat from '../api/chat.js';
 import conversations from '../api/conversations.js';
+import editDocument from '../api/document-edit.js';
 
 function response() {
   return {
@@ -37,6 +38,7 @@ test('chat, model probes, and conversation history reject missing sessions', asy
     [chat, { method: 'POST', headers: {}, body: { message: 'hello' } }],
     [models, { method: 'POST', headers: {}, body: { provider: 'gemini' } }],
     [conversations, { method: 'GET', headers: {} }],
+    [editDocument, { method: 'POST', headers: {}, body: { documentId: 'doc', instruction: 'Complete this file.' } }],
   ];
   for (const [handler, req] of cases) {
     const res = response();

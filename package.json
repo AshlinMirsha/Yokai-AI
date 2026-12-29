@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "node tests/run.js",
-    "test:integration": "node tests/supabase.integration.js"
+    "test:integration": "node tests/supabase.integration.js",
+    "test:live-document-edit": "node tests/live-document-edit.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.115.0",

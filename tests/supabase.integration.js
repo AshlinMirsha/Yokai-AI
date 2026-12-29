@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import JSZip from 'jszip';
 
 const status = spawnSync('supabase', ['status', '-o', 'json'], { encoding: 'utf8' });
 if (status.status !== 0) throw new Error('Local Supabase is not running. Start it with `supabase start`.');
@@ -59,6 +60,7 @@ function handlerResponse() {
 try {
 const userA = await createUser();
 const userB = await createUser();
+const foreignEditUser = await createUser();
 const concurrentUser = await createUser();
 
 for (const table of ['documents', 'conversations', 'chat_messages', 'saved_prompts', 'document_templates']) {
@@ -67,6 +69,11 @@ for (const table of ['documents', 'conversations', 'chat_messages', 'saved_promp
 }
 console.log('PASS: local Auth and all workspace tables');
 
+const sourceZip = new JSZip();
+sourceZip.file('word/document.xml', `<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>Integration report</w:t></w:r></w:p><w:p><w:r><w:t>Original body text.</w:t></w:r></w:p><w:p/></w:body></w:document>`);
+sourceZip.file('word/media/image1.png', Buffer.from([1, 2, 3, 4]));
+sourceZip.file('word/header1.xml', '<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/>');
+const sourceDocx = await sourceZip.generateAsync({ type: 'nodebuffer' });
 const storagePath = `${userA.id}/${randomUUID()}.docx`;
 const upload = await fetch(`${base}/storage/v1/object/documents/${storagePath}`, {
   method: 'POST',
@@ -76,7 +83,7 @@ const upload = await fetch(`${base}/storage/v1/object/documents/${storagePath}`,
     'content-type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     'x-upsert': 'false',
   },
-  body: Buffer.from('local-only document upload test'),
+  body: sourceDocx,
 });
 assert.ok(upload.ok, 'document bucket accepts an owner upload');
 const foreignDownload = await fetch(`${base}/storage/v1/object/documents/${storagePath}`, {
@@ -110,9 +117,17 @@ const { default: conversations } = await import('../api/conversations.js');
 const originalFetch = globalThis.fetch;
 let observedProviderBody = null;
 let conversationIdForCleanup = null;
+let generatedDocumentCleanup = null;
 globalThis.fetch = async (url, init) => {
   if (String(url).startsWith('https://generativelanguage.googleapis.com/')) {
     observedProviderBody = JSON.parse(init.body);
+    const prompt = observedProviderBody.contents?.map(item => item.parts?.map(part => part.text).join('')).join('\n') || '';
+    if (prompt.includes('Return only valid JSON in this exact shape')) {
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ edits: [
+        { target_id: 'paragraph_2', action: 'replace_text', content: 'Completed body text.' },
+        { target_id: 'paragraph_3', action: 'fill_empty', content: 'Added conclusion.' },
+      ] }) }] } }] }), { status: 200 });
+    }
     return new Response(`data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Local integration response from provider stub.' }] } }] })}\n\n`, { status: 200 });
   }
   return originalFetch(url, init);
@@ -145,7 +160,56 @@ try {
   assert.deepEqual(savedConversation.chat_messages.map(message => message.role).sort(), ['assistant', 'user']);
   const foreignConversation = await request(`/rest/v1/conversations?id=eq.${savedConversation.id}&select=id`, userB);
   assert.deepEqual(foreignConversation.data, [], 'another user cannot read conversation');
-  console.log('PASS: authenticated API chat, document context, persistence, retrieval, and conversation isolation');
+
+  await request(`/rest/v1/documents?id=eq.${documentId}`, userA, 'PATCH', { extracted_text: 'x'.repeat(30001) });
+  const longContextResponse = handlerResponse();
+  await chat({ method: 'POST', headers: { authorization: `Bearer ${userA.token}` }, body: {
+    message: 'Summarize this document', documentId, provider: 'gemini',
+  } }, longContextResponse);
+  assert.equal(longContextResponse.statusCode, 413, 'oversized chat context is rejected rather than truncated');
+
+  const { default: editDocument } = await import('../api/document-edit.js');
+  const foreignEditResponse = handlerResponse();
+  await editDocument({
+    method: 'POST', headers: { authorization: `Bearer ${foreignEditUser.token}` },
+    body: { documentId, instruction: 'Complete this file.', provider: 'gemini' },
+  }, foreignEditResponse);
+  assert.equal(foreignEditResponse.statusCode, 404, 'another user cannot ask the edit API to read an owner document');
+  const editResponse = handlerResponse();
+  await editDocument({
+    method: 'POST', headers: { authorization: `Bearer ${userA.token}` },
+    body: { documentId, instruction: 'Complete the whole document without inventing facts.', provider: 'gemini' },
+  }, editResponse);
+  assert.equal(editResponse.statusCode, 200, `document edit succeeds (${JSON.stringify(editResponse.body)})`);
+  assert.equal(editResponse.body.editCount, 2);
+  assert.equal(editResponse.body.provider, 'gemini');
+  const generated = editResponse.body.document;
+  generatedDocumentCleanup = generated.id;
+  const generatedRow = await request(`/rest/v1/documents?id=eq.${generated.id}&select=id,generated_from,generated_provider,generated_model,storage_path`, userA);
+  assert.equal(generatedRow.data[0].generated_from, documentId, 'generated document links to original');
+  assert.equal(generatedRow.data[0].generated_provider, 'gemini');
+  const foreignGenerated = await request(`/rest/v1/documents?id=eq.${generated.id}&select=id`, userB);
+  assert.deepEqual(foreignGenerated.data, [], 'another user cannot read generated document metadata');
+  const generatedPath = generatedRow.data[0].storage_path;
+  const generatedDownload = await fetch(`${base}/storage/v1/object/authenticated/documents/${generatedPath}`, {
+    headers: { apikey: apiKey, Authorization: `Bearer ${userA.token}` },
+  });
+  assert.equal(generatedDownload.status, 200, 'owner can download the generated private DOCX');
+  const foreignGeneratedDownload = await fetch(`${base}/storage/v1/object/authenticated/documents/${generatedPath}`, {
+    headers: { apikey: apiKey, Authorization: `Bearer ${userB.token}` },
+  });
+  assert.ok(!foreignGeneratedDownload.ok, 'another user cannot download generated private DOCX');
+  const generatedZip = await JSZip.loadAsync(Buffer.from(await generatedDownload.arrayBuffer()));
+  const generatedXml = await generatedZip.file('word/document.xml').async('string');
+  assert.match(generatedXml, /Completed body text\./);
+  assert.match(generatedXml, /Added conclusion\./);
+  assert.deepEqual(await generatedZip.file('word/media/image1.png').async('nodebuffer'), Buffer.from([1, 2, 3, 4]));
+  assert.equal(await generatedZip.file('word/header1.xml').async('string'), await sourceZip.file('word/header1.xml').async('string'));
+  const originalDownload = await fetch(`${base}/storage/v1/object/authenticated/documents/${storagePath}`, {
+    headers: { apikey: apiKey, Authorization: `Bearer ${userA.token}` },
+  });
+  assert.deepEqual(Buffer.from(await originalDownload.arrayBuffer()), sourceDocx, 'original upload remains unchanged');
+  console.log('PASS: authenticated chat and document editing, isolated persistence, private download, and original-file preservation');
 } finally {
   globalThis.fetch = originalFetch;
 }
@@ -183,6 +247,16 @@ const ownerStorageDelete = await fetch(`${base}/storage/v1/object/documents/${st
   method: 'DELETE', headers: { apikey: apiKey, Authorization: `Bearer ${userA.token}` },
 });
 assert.ok(ownerStorageDelete.ok, 'document owner can delete private object');
+if (generatedDocumentCleanup) {
+  const generatedMeta = await request(`/rest/v1/documents?id=eq.${generatedDocumentCleanup}&select=storage_path`, userA);
+  const generatedPath = generatedMeta.data[0].storage_path;
+  const generatedObjectDelete = await fetch(`${base}/storage/v1/object/documents/${generatedPath}`, {
+    method: 'DELETE', headers: { apikey: apiKey, Authorization: `Bearer ${userA.token}` },
+  });
+  assert.ok(generatedObjectDelete.ok, 'generated document owner can delete private object');
+  const generatedRowDelete = await request(`/rest/v1/documents?id=eq.${generatedDocumentCleanup}`, userA, 'DELETE');
+  assert.ok(generatedRowDelete.response.ok, 'generated document owner can delete metadata');
+}
 const deletedDocument = await request(`/rest/v1/documents?id=eq.${documentId}`, userA, 'DELETE');
 assert.ok(deletedDocument.response.ok, 'document owner can delete metadata');
 const detachedConversation = await request(`/rest/v1/conversations?id=eq.${conversationIdForCleanup}&select=id,document_id`, userA);

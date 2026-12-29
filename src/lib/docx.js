@@ -67,5 +67,6 @@ export async function extractDocxText(file) {
   ).filter(text => text.trim());
   const text = paragraphs.join('\n').trim();
   if (!text) throw new Error('No readable text was found in this document.');
-  return text.slice(0, 1000000);
+  if (text.length > 1000000) throw new Error('This document contains more than 1,000,000 characters of text. Split it into smaller documents so no content is silently omitted.');
+  return text;
 }

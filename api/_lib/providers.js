@@ -33,6 +33,7 @@ const PROVIDERS = {
 };
 
 const DEFAULT_ORDER = ['gemini', 'groq', 'openrouter', 'nvidia', 'huggingface'];
+const lastSuccessfulVerification = new Map();
 
 export function configuredProviders() {
   return DEFAULT_ORDER.flatMap(id => {
@@ -42,6 +43,60 @@ export function configuredProviders() {
     if (!model || !key) return [];
     return [{ id, label: provider.label, model }];
   });
+}
+
+export function modelRegistry() {
+  return configuredProviders().map(item => ({
+    id: item.id,
+    provider: item.label,
+    modelId: item.model,
+    displayName: `${item.label} · ${item.model}`,
+    availability: lastSuccessfulVerification.has(item.id) ? 'available' : 'configured_unverified',
+    lastSuccessfulVerification: lastSuccessfulVerification.get(item.id) || null,
+    contextWindow: null,
+    maxOutputTokens: null,
+    streaming: 'implemented_not_live_verified',
+    structuredOutput: 'not_verified',
+  }));
+}
+
+export function providerFailureMessage(error) {
+  const provider = error.providerLabel || 'AI provider';
+  if (error.name === 'AbortError' || error.name === 'TimeoutError' || error.code === 'ETIMEDOUT') return `${provider} timed out.`;
+  if (error.status === 401 || error.status === 403) return `${provider} rejected its configured credential or model permissions.`;
+  if (error.status === 402) return `${provider} requires available billing or quota.`;
+  if (error.status === 404) return `${provider} could not find the configured model or endpoint.`;
+  if (error.status === 429) return `${provider} is rate limited or out of quota.`;
+  if (error.status >= 500) return `${provider} is temporarily unavailable (HTTP ${error.status}).`;
+  if (error.status) return `${provider} request failed (HTTP ${error.status}).`;
+  return `${provider} could not be reached.`;
+}
+
+function errorCategory(error) {
+  if (error.name === 'AbortError' || error.name === 'TimeoutError' || error.status === 408 || error.status === 504) return 'timeout';
+  if (error.status === 401 || error.status === 403) return 'authentication_or_permission';
+  if (error.status === 402) return 'billing_or_quota';
+  if (error.status === 404) return 'model_or_endpoint_unavailable';
+  if (error.status === 429) return 'rate_limit_or_quota';
+  if (error.status >= 500) return 'provider_unavailable';
+  return error.status ? 'upstream_request' : 'network';
+}
+
+function retryDelay(error) {
+  if (!error.status && error.name !== 'AbortError') return 300;
+  if (![408, 425, 429].includes(error.status) && !(error.status >= 500)) return null;
+  const value = error.retryAfter;
+  if (!value) return 300;
+  const seconds = Number(value);
+  const delay = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(value) - Date.now();
+  return delay >= 0 && delay <= 3000 ? delay : null;
+}
+
+function providerLog(requestId, id, model, start, fields) {
+  console.info(JSON.stringify({
+    event: 'ai_provider_request', requestId: requestId || null, provider: id, model,
+    durationMs: Date.now() - start, ...fields,
+  }));
 }
 
 export function providerOrder(selected) {
@@ -208,29 +263,44 @@ async function* requestProviderStream(id, messages, { signal, temperature = 0.4 
   }
 }
 
-export async function streamWithFallback(messages, selected, onDelta) {
+export async function streamWithFallback(messages, selected, onDelta, { requestId } = {}) {
   const errors = [];
   for (const id of providerOrder(selected)) {
     const provider = PROVIDERS[id];
     const model = process.env[provider.model];
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 25000);
     let text = '';
-    try {
-      for await (const delta of requestProviderStream(id, messages, { signal: controller.signal })) {
-        text += delta;
-        await onDelta(delta, { provider: id, model });
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 25000);
+      const start = Date.now();
+      try {
+        for await (const delta of requestProviderStream(id, messages, { signal: controller.signal })) {
+          text += delta;
+          await onDelta(delta, { provider: id, model });
+        }
+        if (!text.trim()) throw new Error(`${provider.label} returned no text for model ${model}.`);
+        lastSuccessfulVerification.set(id, new Date().toISOString());
+        providerLog(requestId, id, model, start, { status: 200, retryCount: attempt, fallback: errors.length > 0, outcome: 'success' });
+        return { text, provider: id, model, fallbacks: errors };
+      } catch (error) {
+        if (text) {
+          providerLog(requestId, id, model, start, { status: error.status || null, errorCategory: errorCategory(error), retryCount: attempt, fallback: errors.length > 0, outcome: 'partial_stream_failure' });
+          throw error;
+        }
+        const delay = attempt === 0 ? retryDelay(error) : null;
+        if (delay !== null) {
+          providerLog(requestId, id, model, start, { status: error.status || null, errorCategory: errorCategory(error), retryCount: attempt, fallback: errors.length > 0, outcome: 'retry' });
+          await new Promise(resolve => setTimeout(resolve, delay));
+          continue;
+        }
+        const failed = { ...error, providerLabel: provider.label };
+        const reason = providerFailureMessage(failed);
+        providerLog(requestId, id, model, start, { status: error.status || null, errorCategory: errorCategory(error), retryCount: attempt, fallback: errors.length > 0, outcome: 'failed' });
+        errors.push({ provider: id, message: reason, status: error.status || null, category: errorCategory(error), retryAfter: error.retryAfter || null });
+        break;
+      } finally {
+        clearTimeout(timeout);
       }
-      if (!text.trim()) throw new Error(`${provider.label} returned no text for model ${model}.`);
-      return { text, provider: id, model, fallbacks: errors };
-    } catch (error) {
-      if (text) throw error;
-      const reason = error.name === 'AbortError'
-        ? `${provider.label} timed out after 25 seconds.`
-        : safeError(error.message || 'Provider request failed.');
-      errors.push({ provider: id, message: reason, status: error.status || null, retryAfter: error.retryAfter || null });
-    } finally {
-      clearTimeout(timeout);
     }
   }
   const error = new Error('All configured AI providers failed.');
@@ -238,23 +308,35 @@ export async function streamWithFallback(messages, selected, onDelta) {
   throw error;
 }
 
-export async function generateWithFallback(messages, selected) {
+export async function generateWithFallback(messages, selected, { requestId } = {}) {
   const errors = [];
   const ids = providerOrder(selected);
   for (const id of ids) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 25000);
-    try {
-      const result = await requestProvider(id, messages, { signal: controller.signal });
-      return { ...result, fallbacks: errors };
-    } catch (error) {
-      const provider = PROVIDERS[id];
-      const reason = error.name === 'AbortError'
-        ? `${provider.label} timed out after 25 seconds.`
-        : safeError(error.message || 'Provider request failed.');
-      errors.push({ provider: id, message: reason, status: error.status || null, retryAfter: error.retryAfter || null });
-    } finally {
-      clearTimeout(timeout);
+    const model = process.env[PROVIDERS[id].model];
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 25000);
+      const start = Date.now();
+      let delay = null;
+      try {
+        const result = await requestProvider(id, messages, { signal: controller.signal });
+        lastSuccessfulVerification.set(id, new Date().toISOString());
+        providerLog(requestId, id, model, start, { status: 200, retryCount: attempt, fallback: errors.length > 0, outcome: 'success' });
+        return { ...result, fallbacks: errors };
+      } catch (error) {
+        delay = attempt === 0 ? retryDelay(error) : null;
+        if (delay !== null) {
+          providerLog(requestId, id, model, start, { status: error.status || null, errorCategory: errorCategory(error), retryCount: attempt, fallback: errors.length > 0, outcome: 'retry' });
+        } else {
+          const failed = { ...error, providerLabel: PROVIDERS[id].label };
+          providerLog(requestId, id, model, start, { status: error.status || null, errorCategory: errorCategory(error), retryCount: attempt, fallback: errors.length > 0, outcome: 'failed' });
+          errors.push({ provider: id, message: providerFailureMessage(failed), status: error.status || null, category: errorCategory(error), retryAfter: error.retryAfter || null });
+        }
+      } finally {
+        clearTimeout(timeout);
+      }
+      if (delay === null) break;
+      await new Promise(resolve => setTimeout(resolve, delay));
     }
   }
   const error = new Error('All configured AI providers failed.');
@@ -262,16 +344,57 @@ export async function generateWithFallback(messages, selected) {
   throw error;
 }
 
-export async function probeProvider(id) {
+export async function probeProvider(id, { requestId } = {}) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 25000);
+    const start = Date.now();
+    let delay = null;
+    try {
+      const result = await requestProvider(id, [{ role: 'user', content: 'Reply with the single word OK.' }], {
+        temperature: 0, signal: controller.signal,
+      });
+      lastSuccessfulVerification.set(id, new Date().toISOString());
+      providerLog(requestId, id, result.model, start, { status: 200, retryCount: attempt, fallback: false, outcome: 'verification_success' });
+      return { id, model: result.model, available: true };
+    } catch (error) {
+      delay = attempt === 0 ? retryDelay(error) : null;
+      if (delay !== null) {
+        providerLog(requestId, id, process.env[PROVIDERS[id]?.model] || null, start, { status: error.status || null, errorCategory: errorCategory(error), retryCount: attempt, fallback: false, outcome: 'verification_retry' });
+      } else {
+        providerLog(requestId, id, process.env[PROVIDERS[id]?.model] || null, start, { status: error.status || null, errorCategory: errorCategory(error), retryCount: attempt, fallback: false, outcome: 'verification_failed' });
+        if (error.name === 'AbortError') {
+          const timeoutError = new Error(`${PROVIDERS[id].label} timed out after 25 seconds.`);
+          timeoutError.name = 'TimeoutError';
+          timeoutError.status = 504;
+          throw timeoutError;
+        }
+        throw error;
+      }
+    } finally { clearTimeout(timeout); }
+    await new Promise(resolve => setTimeout(resolve, delay));
+  }
+}
+
+export async function probeProviderStream(id) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 25000);
+  let text = '';
   try {
-    const result = await requestProvider(id, [{ role: 'user', content: 'Reply with the single word OK.' }], {
-      temperature: 0, signal: controller.signal,
-    });
-    return { id, model: result.model, available: true };
+    for await (const delta of requestProviderStream(id, [{ role: 'user', content: 'Reply with the single word OK.' }], { temperature: 0, signal: controller.signal })) {
+      text += delta;
+      if (text.length > 40) break;
+    }
+    if (!text.trim()) throw new Error(`${PROVIDERS[id].label} returned no streamed text.`);
+    lastSuccessfulVerification.set(id, new Date().toISOString());
+    return { id, model: process.env[PROVIDERS[id].model], streamingAvailable: true };
   } catch (error) {
-    if (error.name === 'AbortError') throw new Error(`${PROVIDERS[id].label} timed out after 25 seconds.`);
+    if (error.name === 'AbortError') {
+      const timeoutError = new Error(`${PROVIDERS[id].label} timed out after 25 seconds.`);
+      timeoutError.name = 'TimeoutError';
+      timeoutError.status = 504;
+      throw timeoutError;
+    }
     throw error;
   } finally { clearTimeout(timeout); }
 }
