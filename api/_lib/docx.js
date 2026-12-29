@@ -65,7 +65,15 @@ export async function inspectDocx(input) {
     const prefix = path === 'word/document.xml' ? '' : `${path.match(/header|footer/)[0]}${path.match(/\d+/)[0]}_`;
     const partParagraphs = wordElements(document, 'p').map((element, index) => {
       const style = wordElements(element, 'pStyle')[0]?.getAttribute('w:val') || '';
-      return { id: `${prefix}paragraph_${index + 1}`, text: paragraphText(element), style, part: path };
+      const runStyles = wordElements(element, 'r').filter(run => wordElements(run, 't').some(node => (node.textContent || '').length))
+        .map(run => {
+          const properties = wordElements(run, 'rPr')[0];
+          return properties ? new XMLSerializer().serializeToString(properties) : '';
+        });
+      return {
+        id: `${prefix}paragraph_${index + 1}`, text: paragraphText(element), style, part: path,
+        mixedRunFormatting: new Set(runStyles).size > 1,
+      };
     });
     totalTextLength += partParagraphs.reduce((total, item) => total + item.text.length, 0);
     paragraphs.push(...partParagraphs);
@@ -189,6 +197,7 @@ export async function applyDocxEdits(input, edits) {
     if (edit.action === 'replace_exact') {
       changedOperationCount += replaceExactText(paragraph, edit.target_text, edit.content);
     } else {
+      if (item.mixedRunFormatting) throw new Error('This paragraph uses mixed run formatting. Use exact text replacements to preserve it, or ask for a narrower change.');
       replaceParagraphText(document, paragraph, edit.content);
       changedOperationCount += 1;
     }

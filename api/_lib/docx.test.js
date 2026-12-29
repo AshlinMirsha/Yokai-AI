@@ -67,6 +67,7 @@ test('rejects invalid targets, duplicate edits, and filling nonempty paragraphs'
   ]), /unsupported or invalid/);
   await assert.rejects(applyDocxEdits(source, [{ target_id: 'paragraph_2', action: 'fill_empty', content: 'x' }]), /not empty/);
   await assert.rejects(applyDocxEdits(source, [{ target_id: 'paragraph_2', action: 'replace_exact', target_text: 'missing', content: 'x' }]), /target was not found/);
+  await assert.rejects(applyDocxEdits(source, [{ target_id: 'paragraph_5', action: 'replace_text', content: 'Rewrite the whole name row.' }]), /mixed run formatting/);
 });
 
 test('rejects malformed and non-DOCX archives', async () => {

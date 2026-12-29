@@ -107,6 +107,7 @@ test('document edit stores the instruction and completion, modifies exact text, 
     assert.equal(res.body.conversationId, 'conversation-1');
     assert.equal(res.body.document.filename, 'Practicum1_completed.docx');
     assert.equal(res.body.editCount, 1);
+    assert.match(res.body.previewText, /Student Name: Ashlin Mirsha R K/);
     assert.equal(savedMessages.map(message => message.role).join(','), 'user,assistant');
     assert.match(savedMessages[1].content, /Practicum1_completed\.docx/);
     const output = await JSZip.loadAsync(uploadedBytes);

@@ -8,3 +8,7 @@ export function restorePromptAfterFailure(currentDraft, submittedText) {
   if (!submitted || !draft.trim() || draft.trim() === submitted) return submitted;
   return `${submitted}\n\n${draft}`;
 }
+
+export function clearSubmittedDraft(currentDraft, submittedDraft) {
+  return currentDraft === submittedDraft ? '' : currentDraft;
+}

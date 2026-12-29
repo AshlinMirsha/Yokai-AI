@@ -4,7 +4,7 @@ import './index.css';
 import ConnectedAuth from './Auth';
 import { supabase } from './lib/supabase';
 import { extractDocxText } from './lib/docx';
-import { restorePromptAfterFailure, shouldSubmitOnEnter } from './lib/submission';
+import { clearSubmittedDraft, restorePromptAfterFailure, shouldSubmitOnEnter } from './lib/submission';
 
 const nav = [
   ['dashboard', '+ New Chat'],
@@ -414,6 +414,9 @@ function Dashboard({ user, setPage }) {
   const [notice, setNotice] = useState('');
   const [noticeKind, setNoticeKind] = useState('info');
   const [previewText, setPreviewText] = useState('');
+  const [comparisonText, setComparisonText] = useState('');
+  const [comparisonDocumentId, setComparisonDocumentId] = useState('');
+  const [showComparison, setShowComparison] = useState(false);
   const [rightTab, setRightTab] = useState('document');
   const [darkMode, setDarkMode] = useState(false);
   const [lastQuestion, setLastQuestion] = useState('');
@@ -546,7 +549,7 @@ function Dashboard({ user, setPage }) {
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) throw new Error('Your session expired. Sign in again.');
-      if (!replacePrompt) setPrompt(current => current === question ? '' : current);
+      if (!replacePrompt) setPrompt(current => clearSubmittedDraft(current, question));
       const editingInstruction = /\b(?:replace|change|update|rename|remove|delete|add|insert|fill|complete|correct|fix|rewrite|proofread|edit|modify|expand|shorten|put|instead of)\b/i.test(submittedText);
       if (mode === 'Document Mode' && selectedDocument && editingInstruction && !replacePrompt) {
         const response = await fetch('/api/document-edit', {
@@ -564,7 +567,16 @@ function Dashboard({ user, setPage }) {
         setConversationId(data.conversationId || conversationId);
         const { data: signed, error: signedError } = await supabase.storage.from('documents')
           .createSignedUrl(data.document.storage_path, 300, { download: data.document.filename });
+        let originalPreviewText = previewText;
+        if (!originalPreviewText && selectedDocument) {
+          const originalPreview = await supabase.from('documents').select('extracted_text').eq('id', selectedDocument).single();
+          originalPreviewText = originalPreview.data?.extracted_text || '';
+        }
         setDocuments(current => [data.document, ...current.filter(item => item.id !== data.document.id)]);
+        setComparisonText(originalPreviewText);
+        setComparisonDocumentId(data.document.id);
+        setShowComparison(false);
+        if (data.previewText) setPreviewText(data.previewText);
         setSelectedDocument(data.document.id);
         setRightTab('document');
         setAnswer(data.message || `Your document was successfully updated. Original: ${selectedDoc?.filename || 'uploaded document'}. Modified: ${data.document.filename}. ${data.editCount} modification${data.editCount === 1 ? '' : 's'} applied.`);
@@ -724,9 +736,9 @@ function Dashboard({ user, setPage }) {
               {generatedDocument && <a href={generatedDocument.url} download={generatedDocument.filename} className="preview-download">↓ Download</a>}
             </div>
             <div className="document-preview-scroll"><article className="document-paper">
-              {selectedDoc ? <><h2>{selectedDoc.filename.replace(/\.docx$/i, '').replace(/[_-]+/g, ' ')}</h2><div className="paper-rule" />{previewParagraphs.length ? previewParagraphs.map((line, index) => <p key={`${index}-${line.slice(0, 12)}`}>{line}</p>) : <p className="preview-empty">Text preview is not available for this document.</p>}</> : <div className="preview-empty-state"><span>▤</span><b>Your document preview</b><p>Upload a DOCX and its extracted text will appear here.</p><label className="preview-upload">Choose DOCX<input type="file" accept=".docx" onChange={uploadDocument} disabled={busy} /></label></div>}
+              {showComparison && comparisonDocumentId === selectedDocument ? <div className="document-compare-view"><section><h3>Original</h3>{comparisonText.split(/\n+/).filter(Boolean).slice(0, 15).map((line, index) => <p key={`old-${index}`}>{line}</p>)}</section><section><h3>Updated</h3>{previewParagraphs.map((line, index) => <p key={`new-${index}`}>{line}</p>)}</section></div> : selectedDoc ? <><h2>{selectedDoc.filename.replace(/\.docx$/i, '').replace(/[_-]+/g, ' ')}</h2><div className="paper-rule" />{previewParagraphs.length ? previewParagraphs.map((line, index) => <p key={`${index}-${line.slice(0, 12)}`}>{line}</p>) : <p className="preview-empty">Text preview is not available for this document.</p>}</> : <div className="preview-empty-state"><span>▤</span><b>Your document preview</b><p>Upload a DOCX and its extracted text will appear here.</p><label className="preview-upload">Choose DOCX<input type="file" accept=".docx" onChange={uploadDocument} disabled={busy} /></label></div>}
             </article></div>
-            <div className="preview-actions"><button onClick={() => startAction('Compare the document’s sections and point out missing information.')}>◫ Compare</button><button onClick={() => startAction('Complete this document while preserving existing content and formatting.')}>⟳ Replace</button>{generatedDocument && <a href={generatedDocument.url} download={generatedDocument.filename}>↓ Download</a>}</div>
+            <div className="preview-actions"><button disabled={comparisonDocumentId !== selectedDocument || !comparisonText} onClick={() => setShowComparison(value => !value)}>{showComparison ? '◫ Preview' : '◫ Compare'}</button><button onClick={() => startAction('Complete this document while preserving existing content and formatting.')}>⟳ Replace</button>{generatedDocument && <a href={generatedDocument.url} download={generatedDocument.filename}>↓ Download</a>}</div>
           </>}
           {rightTab === 'sandbox' && <div className="sandbox-unavailable"><span className="sandbox-status-dot" /><h3>Sandbox runtime unavailable</h3><p>This project does not have an isolated execution service configured. Commands are disabled until that runtime is installed and secured.</p><button onClick={() => setPage('settings')}>View setup details</button></div>}
           {rightTab === 'history' && <div className="history-panel"><h3>Recent conversations</h3>{answer ? <div className="history-current"><b>{lastQuestion || 'Current conversation'}</b><small>Current session</small><p>{answer.slice(0, 160)}</p></div> : <p>Saved conversations appear in the sidebar.</p>}<button onClick={() => setPage('jobs')}>Open full history</button></div>}
