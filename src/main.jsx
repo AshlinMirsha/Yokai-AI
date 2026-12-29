@@ -5,6 +5,7 @@ import ConnectedAuth from './Auth';
 import { supabase } from './lib/supabase';
 import { extractDocxText } from './lib/docx';
 import { clearSubmittedDraft, restorePromptAfterFailure, shouldSubmitOnEnter } from './lib/submission';
+import { AUTH_RETURN_TO_KEY, readRoute, takeAuthDestination } from './lib/routes';
 
 const nav = [
   ['dashboard', '+ New Chat'],
@@ -16,6 +17,11 @@ const nav = [
 ];
 
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+function isAuthCallback() {
+  const query = new URLSearchParams(window.location.search);
+  return query.has('code') || query.has('error') || query.has('error_description');
+}
 
 const scrollTo = id => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
@@ -914,9 +920,10 @@ function App() {
   const [dashboardKey, setDashboardKey] = useState(0);
   const [session, setSession] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
+  const authValidationRef = useRef(0);
 
   const go = (next, mode = auth) => {
-    history.pushState({ view: next, auth: mode, page: 'dashboard' }, '', next === 'app' ? '#app' : '#' + next);
+    history.pushState({ view: next, auth: mode, page: 'dashboard' }, '', next === 'app' ? '#app' : next === 'auth' ? `#auth?mode=${mode}` : '#');
     setAuth(mode);
     setView(next);
     if (next === 'app') setPage('dashboard');
@@ -944,13 +951,20 @@ function App() {
   };
 
   useEffect(() => {
-    const hash = window.location.hash;
-    if (hash.startsWith('#app')) {
-      setView('app');
-      setPage(hash.split('/')[1] || 'dashboard');
-    } else if (hash === '#auth') {
-      setView('auth');
-    }
+    const syncRoute = () => {
+      const route = readRoute(window.location);
+      if (route.protectedPath) sessionStorage.setItem(AUTH_RETURN_TO_KEY, route.page);
+      setView(route.view);
+      if (route.mode) setAuth(route.mode);
+      if (route.page) setPage(route.page);
+    };
+    syncRoute();
+    window.addEventListener('popstate', syncRoute);
+    window.addEventListener('hashchange', syncRoute);
+    return () => {
+      window.removeEventListener('popstate', syncRoute);
+      window.removeEventListener('hashchange', syncRoute);
+    };
   }, []);
 
   useEffect(() => {
@@ -959,20 +973,44 @@ function App() {
       setAuthLoading(false);
       return () => { mounted = false; };
     }
-    supabase.auth.getSession().then(({ data: { session: currentSession } }) => {
-      if (mounted) {
-        setSession(currentSession);
-        setAuthLoading(false);
+    const verifySession = async currentSession => {
+      const requestId = ++authValidationRef.current;
+      if (!currentSession) {
+        if (mounted && requestId === authValidationRef.current) {
+          setSession(null);
+          setAuthLoading(false);
+        }
+        return;
       }
-    }).catch(() => {
-      if (mounted) setAuthLoading(false);
-    });
+      setAuthLoading(true);
+      try {
+        const { data: { user } = {}, error } = await supabase.auth.getUser();
+        if (mounted && requestId === authValidationRef.current) {
+          setSession(error || !user ? null : { ...currentSession, user });
+          setAuthLoading(false);
+        }
+      } catch {
+        if (mounted && requestId === authValidationRef.current) {
+          setSession(null);
+          setAuthLoading(false);
+        }
+      }
+    };
+    supabase.auth.getSession().then(({ data: { session: currentSession }, error }) => {
+      if (error) verifySession(null);
+      else verifySession(currentSession);
+    }).catch(() => verifySession(null));
 
-    const subscription = supabase.auth.onAuthStateChange((_event, currentSession) => {
-      if (mounted) {
-        setSession(currentSession);
+    const subscription = supabase.auth.onAuthStateChange((event, currentSession) => {
+      if (!mounted) return;
+      if (event === 'SIGNED_OUT' || !currentSession) {
+        authValidationRef.current += 1;
+        setSession(null);
         setAuthLoading(false);
+        return;
       }
+      // Supabase recommends keeping auth callbacks synchronous; verify after it returns.
+      queueMicrotask(() => { if (mounted) verifySession(currentSession); });
     }).data.subscription;
 
     return () => {
@@ -983,25 +1021,34 @@ function App() {
 
   useEffect(() => {
     if (authLoading) return;
-    if (session && view === 'auth') {
-      history.replaceState({ view: 'app', page: 'dashboard' }, '', '#app');
+    if (session && (view === 'auth' || (view === 'landing' && isAuthCallback()))) {
+      const destination = takeAuthDestination(sessionStorage);
+      history.replaceState({ view: 'app', page: destination }, '', `#app/${destination}`);
       setView('app');
-      setPage('dashboard');
+      setPage(destination);
     } else if (!session && view === 'app') {
-      history.replaceState({ view: 'auth', auth: 'signin' }, '', '#auth');
+      sessionStorage.setItem(AUTH_RETURN_TO_KEY, page);
+      history.replaceState({ view: 'auth', auth: 'signin' }, '', '#auth?mode=signin');
       setView('auth');
       setAuth('signin');
+    } else if (!session && view === 'landing' && isAuthCallback()) {
+      const query = new URLSearchParams(window.location.search);
+      setAuth('signin');
+      setView('auth');
+      history.replaceState({ view: 'auth', auth: 'signin' }, '', '#auth?mode=signin');
+      sessionStorage.setItem('yokai.auth.error', query.get('error_description') || query.get('error') || 'OAuth sign in could not be completed. Please try again.');
     }
-  }, [authLoading, session, view]);
+  }, [authLoading, session, view, page]);
 
   const logout = async () => {
     await supabase?.auth.signOut();
-    history.replaceState({ view: 'auth', auth: 'signin' }, '', '#auth');
+    sessionStorage.removeItem(AUTH_RETURN_TO_KEY);
+    history.replaceState({ view: 'auth', auth: 'signin' }, '', '#auth?mode=signin');
     setView('auth');
     setAuth('signin');
   };
 
-  if (authLoading) return null;
+  if (authLoading) return <div className="cozy-auth-container min-h-screen grid place-items-center font-hand text-xl text-violet-700" role="status">Restoring your Yokai session…</div>;
 
   if (view === 'landing') return <Landing go={go} />;
 
@@ -1014,7 +1061,12 @@ function App() {
         >
           ← Back to Home
         </button>
-        <ConnectedAuth mode={auth} setMode={setAuth} enter={() => go('app')} />
+        <ConnectedAuth mode={auth} setMode={setAuth} enter={() => {
+          const destination = takeAuthDestination(sessionStorage);
+          history.replaceState({ view: 'app', page: destination }, '', `#app/${destination}`);
+          setPage(destination);
+          setView('app');
+        }} />
       </>
     );
   }

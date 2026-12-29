@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { supabase } from './lib/supabase';
 
 /* Clean Purple Cat Face Logo (SVG with transparent background) */
@@ -96,6 +96,11 @@ export default function ConnectedAuth({mode, setMode, enter}) {
   const forgot = mode === 'forgot';
   const [form, setForm] = useState({name: '', email: '', password: '', confirmPassword: ''});
   const [message, setMessage] = useState('');
+  useEffect(() => {
+    const callbackError = sessionStorage.getItem('yokai.auth.error');
+    if (callbackError) sessionStorage.removeItem('yokai.auth.error');
+    if (callbackError) setMessage(callbackError);
+  }, []);
   const [busy, setBusy] = useState(false);
   const update = field => event => setForm({...form, [field]: event.target.value});
 
@@ -123,7 +128,17 @@ export default function ConnectedAuth({mode, setMode, enter}) {
       if (result.error) { setMessage(getErrorMessage(result.error)); return; }
       if (forgot) { setMessage('Check your email for a password reset link.'); return; }
       if (mode === 'signup' && !result.data.session) { setMessage('Check your email to confirm your account.'); return; }
-      enter(result.data.session);
+      const { data: { session } = {}, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError || !session?.access_token) {
+        setMessage('Authentication did not create a valid session. Please try again.');
+        return;
+      }
+      const { data: { user } = {}, error: userError } = await supabase.auth.getUser();
+      if (userError || !user) {
+        setMessage('Your session could not be verified. Please sign in again.');
+        return;
+      }
+      enter(session, user);
     } catch {
       setMessage('Unable to reach Supabase. Check your connection and try again.');
     } finally {
